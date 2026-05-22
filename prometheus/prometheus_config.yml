@@ -1,0 +1,7 @@
+global:
+  scrape_interval: 5s # Raspa as métricas da API a cada 5 segundos
+
+scrape_configs:
+  - job_name: 'fastapi'
+    static_configs:
+      - targets: ['api:8000']

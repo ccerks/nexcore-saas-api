@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 import stripe
 
+
 from app.core.config import settings
 from app.db.session import get_db
 from app.services.tenant import TenantService
@@ -11,8 +12,9 @@ from app.models.user import User
 from app.schemas.payment import CheckoutSessionRequest, CheckoutSessionResponse
 from app.services.stripe_service import StripeService
 from app.services.discord import DiscordService
+from app.core.idempotency import IdempotentRoute
 
-router = APIRouter()
+router = APIRouter(route_class=IdempotentRoute)
 
 
 @router.post("/webhook")

@@ -103,6 +103,8 @@ class ProductService:
             str(db_product.id), product_in.model_dump(mode="json"),
         )
         db.commit()
+        tenant_slug = db.execute(text("SELECT slug FROM public.tenants WHERE id = :tid"), {"tid": str(tenant_id)}).scalar()
+        db.execute(text(f'SET search_path TO "tenant_{tenant_slug}", "public"'))
         db.refresh(db_product)
         return db_product
 

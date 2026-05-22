@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from uuid import UUID
 from typing import List
+from app.core.idempotency import IdempotentRoute
 
 from app.api.deps import get_current_user, get_tenant_db
 from app.models.user import User
@@ -13,7 +14,7 @@ from app.services.product import ProductService
 from app.services.storage import StorageService
 from app.core.limiter import limiter
 
-router = APIRouter()
+router = APIRouter(route_class=IdempotentRoute)
 
 def user_token_key(request: Request) -> str:
     fallback_ip = request.client.host if request.client else "127.0.0.1"

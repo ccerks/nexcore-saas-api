@@ -1,6 +1,6 @@
 # NexCore SaaS API 🚀
 
-![Version](https://img.shields.io/badge/version-2.2.0--beta-blue.svg)
+![Version](https://img.shields.io/badge/version-2.2.0-blue.svg)
 ![Python](https://img.shields.io/badge/Python-3.10+-blue.svg?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-005571?logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-336791?logo=postgresql&logoColor=white)
@@ -212,10 +212,20 @@ To handle real-time billing events (Webhooks) during development:
    ```
 
 ## 📡 Observability & Monitoring
-The system features a Global Exception Handler and Prometheus Metrics exposition.
+The system features a Global Exception Handler and Prometheus Metrics exposition paired with a local Grafana APM dashboard.
 
 - **Discord Integration:** Any `500` error or system bootstrap triggers an automated webhook alert. Payload Sanitization ensures end-users see a safe message, while engineers get the full stack trace.
-- **Prometheus APM:** Request metrics are exposed at `/metrics` to track API health, latency, and status code distributions in real-time.
+- **Prometheus APM & Grafana:** Request metrics are exposed at `/metrics` to track API health, latency, and status code distributions in real-time.
+
+### Local APM Setup (Grafana)
+To view the metrics visually:
+1. Spin up the observability containers:
+   ```bash
+   docker-compose up -d prometheus grafana
+   ```
+2. Access Grafana at `http://localhost:3000` (Default login: `admin` / `admin`).
+3. Add a new Data Source -> Prometheus -> Set the URL to `http://prometheus:9090`.
+4. Import a Dashboard -> Click "Import" and use ID `14691` (FastAPI Observability) or build custom panels for `http_request_duration_seconds` to track Real-Time RPS and Latency.
 
 ## 🛠️ Project Structure
 ```text
@@ -252,25 +262,25 @@ infrastructure/    # AWS ECS Fargate JSON Task Definitions
   - [x] Redis Rate Limiting & Global Exception Handling
   - [x] Automated Testing Suite (Pytest + Faker)
         
-- [x] **Phase 5: Enterprise Architecture (v2.0.0--beta)**
+- [x] **Phase 5: Enterprise Architecture (v2.0.0)**
   - [x] Physical database isolation (Dedicated Schemas)
   - [x] Alembic dynamic routing logic for multi-tenancy
   - [x] Asynchronous messaging via RabbitMQ
   - [x] Backend for Frontend (BFF) Dashboard Analytics
   - [x] Event-Driven Discord Business Intelligence (BI) Alerts
 
-- [x] **Phase 6: Cloud-Native Evolution (v2.1.0--beta)**
+- [x] **Phase 6: Cloud-Native Evolution (v2.1.0)**
   - [x] AWS S3 Asset Offloading (Strategy Pattern)
   - [x] Continuous Deployment (CD) pipeline via GitHub Actions
   - [x] AWS Elastic Container Registry (ECR) pipeline integration
   - [x] Infrastructure scaling (AWS ECS Fargate Serverless)
   
-- [x] **Phase 7: Edge Security & Domain (v2.1.1--beta)**
+- [x] **Phase 7: Edge Security & Domain (v2.1.1)**
   - [x] Cloudflare DNS & Edge Caching
   - [x] Application Load Balancer (ALB) & Custom SSL Integration
   - [x] Premium Landing Page Showcase
 
-- [x] **Phase 8: Observability & APM (v2.2.0--beta)**
+- [x] **Phase 8: Observability & APM (v2.2.0)**
   - [x] Prometheus `/metrics` exposition
   - [x] Latency, HTTP status, and Request volume tracking
 

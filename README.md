@@ -1,6 +1,8 @@
 # NexCore SaaS API 🚀
 
-![Version](https://img.shields.io/badge/version-2.2.0-blue.svg)
+[🇧🇷 Leia em Português](README-pt.md)
+
+![Version](https://img.shields.io/badge/version-3.0.0-blue.svg)
 ![Python](https://img.shields.io/badge/Python-3.10+-blue.svg?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-005571?logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-336791?logo=postgresql&logoColor=white)
@@ -14,7 +16,7 @@
 ![Pytest](https://img.shields.io/badge/Pytest-Certified-brightgreen.svg?logo=pytest)
 ![CI/CD](https://img.shields.io/badge/CI%2FCD-GitHub_Actions-2088FF?logo=githubactions&logoColor=white)
 
-NexCore is a robust, production-ready Multi-Tenant SaaS backend. In version 2.2.0, the architecture was upgraded to an **Enterprise Dedicated Schema** model with a fully Cloud-Native deployment, ensuring absolute physical data isolation, Edge Security, real-time Observability via Prometheus, and Network Resilience via Idempotency Keys.
+NexCore is a robust, production-ready Multi-Tenant SaaS backend. In version 3.0.0, the architecture was upgraded to an **Enterprise Dedicated Schema** model with a fully Cloud-Native deployment, ensuring absolute physical data isolation, Edge Security, real-time Observability via Prometheus, and Network Resilience via Idempotency Keys.
 
 ## 🏗️ Architecture & Stack
 - **Framework:** [FastAPI](https://fastapi.tiangolo.com/) (Async, Type Safety, OpenAPI)
@@ -280,7 +282,7 @@ infrastructure/    # AWS ECS Fargate JSON Task Definitions
   - [x] Application Load Balancer (ALB) & Custom SSL Integration
   - [x] Premium Landing Page Showcase
 
-- [x] **Phase 8: Observability & APM (v2.2.0)**
+- [x] **Phase 8: Observability & APM (v3.0.0)**
   - [x] Prometheus `/metrics` exposition
   - [x] Latency, HTTP status, and Request volume tracking
 

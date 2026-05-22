@@ -5,6 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
+from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.core.config import settings
 from app.core.limiter import limiter
@@ -21,6 +22,7 @@ api_description = """
 * **Stateless Security:** JWT authentication and Role-Based Access Control (RBAC).
 * **High Performance:** Real-time database aggregations (BFF Dashboard).
 * **Financial Integration:** Atomic and secure Stripe webhooks.
+* **Observability:** Native Prometheus APM metrics tracking.
 
 *Engineered with excellence for the Enterprise market.*
 """
@@ -38,7 +40,7 @@ tags_metadata = [
 app = FastAPI(
     title="NexCore SaaS API",
     description=api_description,
-    version="2.0.0-beta",
+    version="2.2.0-beta",
     openapi_url="/api/v1/openapi.json",
     openapi_tags=tags_metadata,
     contact={
@@ -49,6 +51,9 @@ app = FastAPI(
         "name": "Enterprise License",
     },
 )
+
+# Initialize Prometheus Instrumentator
+Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
 
 # Mount the static directory to serve product images publicly.
 app.mount("/static", StaticFiles(directory="uploads"), name="static")
@@ -62,21 +67,14 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """
     Catches all unhandled exceptions and sanitises the public response.
-
-    Security note: only the HTTP method, path, and exception *type* are forwarded
-    to the Discord webhook. The full stack trace is intentionally withheld from
-    external channels to prevent leaking SQL queries, internal state, or PII.
-    The complete traceback is written to the application log instead.
     """
-    # Safe summary: no stack frames, no variable values, no SQL.
     safe_summary = (
         f"Path: {request.method} {request.url.path}\n"
         f"Exception type: {type(exc).__name__}\n"
-        f"Message: {str(exc)[:200]}"  # truncate to avoid accidental data leakage
+        f"Message: {str(exc)[:200]}"
     )
     DiscordService.send_alert(safe_summary)
 
-    # Full traceback goes to the structured application log, not to external services.
     import logging
     logging.getLogger(__name__).error(
         "Unhandled exception on %s %s",

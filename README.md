@@ -14,7 +14,7 @@
 ![Pytest](https://img.shields.io/badge/Pytest-Certified-brightgreen.svg?logo=pytest)
 ![CI/CD](https://img.shields.io/badge/CI%2FCD-GitHub_Actions-2088FF?logo=githubactions&logoColor=white)
 
-NexCore is a robust, production-ready Multi-Tenant SaaS backend. In version 2.2.0, the architecture was upgraded to an **Enterprise Dedicated Schema** model with a fully Cloud-Native deployment, ensuring absolute physical data isolation, Edge Security, and real-time Observability via Prometheus.
+NexCore is a robust, production-ready Multi-Tenant SaaS backend. In version 2.2.0, the architecture was upgraded to an **Enterprise Dedicated Schema** model with a fully Cloud-Native deployment, ensuring absolute physical data isolation, Edge Security, real-time Observability via Prometheus, and Network Resilience via Idempotency Keys.
 
 ## 🏗️ Architecture & Stack
 - **Framework:** [FastAPI](https://fastapi.tiangolo.com/) (Async, Type Safety, OpenAPI)
@@ -29,9 +29,44 @@ NexCore is a robust, production-ready Multi-Tenant SaaS backend. In version 2.2.
 - **Cloud Infrastructure & Storage:** AWS ECS Fargate (Serverless Compute), AWS ALB (Load Balancing), AWS ACM (SSL), Cloudflare DNS, and AWS S3
 - **Containerization:** [Docker](https://www.docker.com/) & [Docker Compose](https://docs.docker.com/compose/)
 - **Validation:** [Pydantic V2](https://docs.pydantic.dev/)
-- **Security:** JWT Authentication & Cross-Schema SQL Sniper Queries
+- **Security:** JWT Authentication, Cross-Schema SQL Sniper Queries, and Idempotency Keys (Network Retry Shields)
 - **Payments:** [Stripe Python SDK](https://stripe.com/docs/api)
 - **Front-End:** Vanilla HTML/CSS/JS Premium Landing Page
+
+### ☁️ Cloud Architecture & Topology
+NexCore operates within a highly available Serverless architecture on AWS, fronted by Cloudflare for edge caching and DDoS protection.
+
+```mermaid
+flowchart TB
+    Client((Client App / Browser))
+    Cloudflare[Cloudflare DNS & WAF]
+    ALB[AWS Application Load Balancer]
+    
+    subgraph "AWS ECS Fargate Cluster (Serverless)"
+        API[FastAPI Container]
+        Worker[RabbitMQ Worker]
+    end
+    
+    RDS[(PostgreSQL Multi-Tenant)]
+    ElastiCache[(Redis Cache & Idempotency)]
+    RabbitMQ[[RabbitMQ Message Broker]]
+    S3[AWS S3 Bucket]
+    Stripe[Stripe Webhooks & API]
+    Discord[Discord BI Alerts]
+    
+    Client -->|HTTPS| Cloudflare
+    Cloudflare -->|HTTPS / TLS 1.3| ALB
+    ALB -->|Port 8000| API
+    
+    API <-->|Async Queries| RDS
+    API <-->|Rate Limit & Distributed Lock| ElastiCache
+    API -->|Publish Events| RabbitMQ
+    
+    RabbitMQ -->|Consume Events| Worker
+    Worker -->|Async Uploads / Deletions| S3
+    API <-->|Checkout / Sync| Stripe
+    Worker -->|BI Analytics| Discord
+```
 
 ### 🗄️ Database Entity-Relationship (Physical Schema Isolation)
 NexCore utilizes a strict multi-dimensional database topology. Global entities reside in the `public` schema, while each tenant gets a dynamically provisioned isolated schema (`tenant_<slug>`). Foreign keys securely cross these boundaries.
@@ -106,6 +141,7 @@ erDiagram
 
 ## 🌟 Key Features
 - **Enterprise Multi-tenancy:** Physical data isolation via dynamically generated PostgreSQL schemas per tenant. Prevents data leakage at the database engine level via a strict `get_tenant_db` dependency router.
+- **Network Resilience & Idempotency:** Implemented `IdempotentRoute` Middleware via Redis to cache exact HTTP responses, guaranteeing that critical POST/PATCH operations (e.g. checkouts) are never executed twice during network retries or frontend hiccups.
 - **Edge Security & HTTPS:** Production deployment behind an AWS Application Load Balancer with strict SSL/TLS encryption and Cloudflare Proxy.
 - **Observability (APM):** Prometheus `/metrics` exposition tracking request latency, status codes, and HTTP method distributions in real-time.
 - **Cross-Schema Validation:** Employs raw SQL "Sniper Queries" to validate global states (e.g., Free Tier limits) directly from the `public` schema without losing the tenant's transaction context.
@@ -185,7 +221,7 @@ The system features a Global Exception Handler and Prometheus Metrics exposition
 ```text
   app/
   ├── api/         # Route handlers (Endpoints)
-  ├── core/        # Global configs (Security, Env, Metrics)
+  ├── core/        # Global configs (Security, Env, Metrics, Idempotency)
   ├── db/          # Session management & engine
   ├── models/      # SQLAlchemy database models
   ├── schemas/     # Pydantic data contracts
@@ -238,8 +274,8 @@ infrastructure/    # AWS ECS Fargate JSON Task Definitions
   - [x] Prometheus `/metrics` exposition
   - [x] Latency, HTTP status, and Request volume tracking
 
-- [ ] **Phase 9: Reliability (Planned)**
-  - [ ] Idempotency Keys (Redis)
-  - [ ] Semantic Caching
+- [x] **Phase 9: Reliability (Completed)**
+  - [x] Idempotency Keys (Redis)
+  - [x] Semantic Response Caching via Middleware
 
 **Developed by** [Caio Cerqueira](https://github.com/ccerks) 🚀

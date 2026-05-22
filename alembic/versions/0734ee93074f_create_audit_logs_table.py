@@ -21,19 +21,30 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     # Architectural Fix: Create audit_logs table in the active tenant schema.
     # The alembic env.py routes this migration to every tenant_* schema automatically.
-    op.create_table(
-        'audit_logs',
-        sa.Column('id', sa.UUID(), nullable=False),
-        sa.Column('tenant_id', sa.UUID(), nullable=False),
-        sa.Column('user_id', sa.UUID(), nullable=True),
-        sa.Column('action', sa.String(), nullable=False),
-        sa.Column('entity_name', sa.String(), nullable=True),
-        sa.Column('entity_id', sa.String(), nullable=True),
-        sa.Column('changes', sa.JSON(), nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.PrimaryKeyConstraint('id')
-    )
+    # Idempotent: checks if table already exists before creating.
+    conn = op.get_bind()
+    from sqlalchemy.engine.reflection import Inspector
+    inspector = Inspector.from_engine(conn)
+
+    if 'audit_logs' not in inspector.get_table_names():
+        op.create_table(
+            'audit_logs',
+            sa.Column('id', sa.UUID(), nullable=False),
+            sa.Column('tenant_id', sa.UUID(), nullable=False),
+            sa.Column('user_id', sa.UUID(), nullable=True),
+            sa.Column('action', sa.String(), nullable=False),
+            sa.Column('entity_name', sa.String(), nullable=True),
+            sa.Column('entity_id', sa.String(), nullable=True),
+            sa.Column('changes', sa.JSON(), nullable=True),
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.PrimaryKeyConstraint('id')
+        )
 
 
 def downgrade() -> None:
-    op.drop_table('audit_logs')
+    conn = op.get_bind()
+    from sqlalchemy.engine.reflection import Inspector
+    inspector = Inspector.from_engine(conn)
+
+    if 'audit_logs' in inspector.get_table_names():
+        op.drop_table('audit_logs')

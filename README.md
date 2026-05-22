@@ -290,4 +290,9 @@ infrastructure/    # AWS ECS Fargate JSON Task Definitions
   - [x] Idempotency Keys (Redis)
   - [x] Semantic Response Caching via Middleware
 
+- [ ] **Phase 10: Full Cloud-Native Messaging (Coming Soon ⚡)**
+  - [ ] Amazon MQ (RabbitMQ managed) integration
+  - [ ] Dynamic broker URL via AWS SSM Parameter Store
+  - [ ] Zero-code-change cloud/local environment switching
+
 **Developed by** [Caio Cerqueira](https://github.com/ccerks) 🚀

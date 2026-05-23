@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import text
 from uuid import UUID
 
+from app.core.config import settings
 from app.models.product import Product
 from app.models.product_image import ProductImage
 from app.schemas.product import ProductCreate
@@ -273,7 +274,7 @@ class ProductService:
         from the queue or via a periodic reconciliation job.
         """
         try:
-            connection = pika.BlockingConnection(pika.ConnectionParameters(host="rabbitmq"))
+            connection = pika.BlockingConnection(pika.URLParameters(settings.RABBITMQ_URL))
             channel = connection.channel()
             channel.queue_declare(queue="nexcore_tasks", durable=True)
             payload = {"action": "delete_image", "data": {"file_path": file_path}}

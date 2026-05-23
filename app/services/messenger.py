@@ -10,9 +10,7 @@ class MessengerService:
         Ensures persistent delivery and matches the durable queue contract.
         """
         try:
-            connection = pika.BlockingConnection(
-                pika.ConnectionParameters(host='rabbitmq')
-            )
+            connection = pika.BlockingConnection(pika.URLParameters(settings.RABBITMQ_URL))           
             channel = connection.channel()
             
             # Architecture Contract: Must match the Worker's durable=True declaration

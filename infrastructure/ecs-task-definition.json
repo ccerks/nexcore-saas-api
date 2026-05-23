@@ -81,6 +81,10 @@
         {
           "name": "AWS_SECRET_ACCESS_KEY",
           "valueFrom": "arn:aws:ssm:us-east-1:153106962722:parameter/nexcore/prod/aws_secret_access_key"
+        },
+        {
+          "name": "RABBITMQ_URL",
+          "valueFrom": "arn:aws:ssm:us-east-1:153106962722:parameter/nexcore/prod/rabbitmq_url"
         }
       ],
       "logConfiguration": {

@@ -87,7 +87,7 @@ def start_worker() -> None:
     """
     while True:
         try:
-            connection = pika.BlockingConnection(pika.ConnectionParameters(host='rabbitmq'))
+            connection = pika.BlockingConnection(pika.URLParameters(settings.RABBITMQ_URL))
             channel = connection.channel()
             channel.basic_qos(prefetch_count=1)
 

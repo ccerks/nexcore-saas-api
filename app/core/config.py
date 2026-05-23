@@ -9,6 +9,10 @@ class Settings(BaseSettings):
     
     # Redis Settings
     REDIS_URL: str
+
+
+    # RabbitMQ / Amazon MQ Settings
+    RABBITMQ_URL: str = "amqp://guest:guest@rabbitmq:5672/"
     
     # JWT Settings
     SECRET_KEY: str

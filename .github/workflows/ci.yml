@@ -33,18 +33,18 @@ jobs:
       run: |
         # Architectural Fix: Filter out REDIS_URL to prevent empty string interpolation causing silent test pollution
         grep -v "^DATABASE_URL=" .env.example | grep -v "^SECRET_KEY=" | grep -v "^POSTGRES_" | grep -v "^ALGORITHM=" | grep -v "^REDIS_URL=" > .env
-        
+
         # Inject Mandatory PostgreSQL boot credentials for isolated runner
         echo "POSTGRES_USER=postgres" >> .env
         echo "POSTGRES_PASSWORD=postgres" >> .env
         echo "POSTGRES_DB=nexcore_test" >> .env
-        
+
         # Inject API connection, Cache, and Security credentials
         echo "DATABASE_URL=postgresql://postgres:postgres@db:5432/nexcore_test" >> .env
         echo "REDIS_URL=redis://redis:6379/0" >> .env
         echo "SECRET_KEY=super_secret_ci_testing_key_123" >> .env
         echo "ALGORITHM=HS256" >> .env
-        
+
         docker compose build
         docker compose up -d
 
@@ -58,7 +58,7 @@ jobs:
     - name: Execute Automated Test Suite (Pytest)
       run: |
         docker compose exec -T api python -m pytest tests/
-        
+
   deploy-to-ecr:
     needs: test-and-verify
     runs-on: ubuntu-latest
@@ -94,6 +94,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
 
     steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
     - name: Configure AWS Credentials
       uses: aws-actions/configure-aws-credentials@v4
       with:
@@ -101,9 +104,22 @@ jobs:
         aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         aws-region: ${{ secrets.AWS_REGION }}
 
-    - name: Force ECS Service Update
+    # [FIX] Registra a nova revisão do task definition a partir do JSON do repositório
+    # Isso garante que novos secrets/env vars definidos no ecs-task-definition.json
+    # sejam aplicados a cada deploy — antes só forçava redeploy com a revisão antiga.
+    - name: Register new ECS Task Definition
+      id: register-task-def
+      run: |
+        TASK_DEF_ARN=$(aws ecs register-task-definition \
+          --cli-input-json file://infrastructure/ecs-task-definition.json \
+          --query 'taskDefinition.taskDefinitionArn' \
+          --output text)
+        echo "task_def_arn=$TASK_DEF_ARN" >> $GITHUB_OUTPUT
+
+    - name: Deploy to ECS Service
       run: |
         aws ecs update-service \
           --cluster nexcore-saas-cluster \
           --service nexcore-api-service-prod \
+          --task-definition ${{ steps.register-task-def.outputs.task_def_arn }} \
           --force-new-deployment

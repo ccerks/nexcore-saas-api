@@ -2,7 +2,7 @@
 
 [🇺🇸 Read in English](README.md)
 
-![Version](https://img.shields.io/badge/version-3.0.0-blue.svg)
+![Version](https://img.shields.io/badge/version-3.1.0-blue.svg)
 ![Python](https://img.shields.io/badge/Python-3.10+-blue.svg?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-005571?logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-336791?logo=postgresql&logoColor=white)
@@ -16,7 +16,7 @@
 ![Pytest](https://img.shields.io/badge/Pytest-Certified-brightgreen.svg?logo=pytest)
 ![CI/CD](https://img.shields.io/badge/CI%2FCD-GitHub_Actions-2088FF?logo=githubactions&logoColor=white)
 
-O NexCore é um backend SaaS Multi-Tenant robusto e pronto para produção. Na versão 3.0.0, a arquitetura foi atualizada para um modelo **Enterprise Dedicated Schema** com implantação totalmente Cloud-Native, garantindo isolamento físico absoluto de dados, Segurança de Borda (Edge Security), Observabilidade em tempo real via Prometheus e Resiliência de Rede através de Chaves de Idempotência.
+O NexCore é um backend SaaS Multi-Tenant robusto e pronto para produção. Na versão 3.1.0, a arquitetura foi concluída com um **deploy Cloud-Native totalmente orientado a eventos**: um Serviço Worker dedicado no ECS Fargate consumindo um broker RabbitMQ gerenciado (CloudAMQP), ciclo de vida completo de billing via Webhooks da Stripe, e segredos injetados em runtime via AWS SSM Parameter Store — garantindo isolamento físico absoluto de dados, Segurança de Borda, Observabilidade em tempo real e Resiliência de Rede.
 
 ## 🏗️ Arquitetura & Stack
 - **Framework:** [FastAPI](https://fastapi.tiangolo.com/) (Assíncrono, Type Safety, OpenAPI)
@@ -26,9 +26,9 @@ O NexCore é um backend SaaS Multi-Tenant robusto e pronto para produção. Na v
 - **Testes:** [Pytest](https://docs.pytest.org/) & [Faker](https://faker.readthedocs.io/) (Abordagem TDD com Roteamento Dinâmico de Schema)
 - **Migrações:** [Alembic](https://alembic.sqlalchemy.org/) (Roteamento Dinâmico de Schema)
 - **Cache & Rate Limiting:** [Redis](https://redis.io/)
-- **Message Broker:** [RabbitMQ](https://www.rabbitmq.com/) (Tarefas em Background Orientadas a Eventos)
+- **Message Broker:** [RabbitMQ](https://www.rabbitmq.com/) via [CloudAMQP](https://www.cloudamqp.com/) (Gerenciado, Orientado a Eventos — 2 filas dedicadas: `nexcore_notifications` & `nexcore_tasks`)
 - **Armazenamento Assíncrono:** `aiofiles` para manipulação de mídia local sem bloqueios (non-blocking)
-- **Infraestrutura Cloud & Storage:** AWS ECS Fargate (Serverless Compute), AWS ALB (Load Balancing), AWS ACM (SSL), Cloudflare DNS, e AWS S3
+- **Infraestrutura Cloud & Storage:** AWS ECS Fargate (Serverless Compute — 2 serviços: API + Worker), AWS ALB (Load Balancing), AWS ACM (SSL), Cloudflare DNS, AWS S3, AWS SSM Parameter Store e CloudAMQP
 - **Containerização:** [Docker](https://www.docker.com/) & [Docker Compose](https://docs.docker.com/compose/)
 - **Validação:** [Pydantic V2](https://docs.pydantic.dev/)
 - **Segurança:** Autenticação JWT, Sniper Queries Cross-Schema e Chaves de Idempotência (Escudos contra Retentativas de Rede)
@@ -149,11 +149,11 @@ erDiagram
 - **Validação Cross-Schema:** Emprega "Sniper Queries" em SQL puro para validar estados globais (ex. Limites do Plano Gratuito) diretamente do schema `public` sem perder o contexto transacional do tenant.
 - **Impersonação de Superadmin:** Troca de contexto avançada (Injeção Efêmera de DNA) permitindo que superadmins globais operem dentro dos limites de tenants específicos com segurança.
 - **Continuous Deployment (CI/CD):** Workflow do GitHub Actions 100% automatizado focado no Amazon Elastic Container Registry (ECR) e AWS ECS Fargate para atualizações contínuas com zero downtime (rolling updates). Segredos são injetados em memória com segurança em tempo de execução via AWS SSM Parameter Store.
-- **Cloud Storage Assíncrono:** Integração AWS S3 desacoplada via workers do RabbitMQ. Uploads em massa `Multipart Form-Data` são processados instantaneamente através de uma Estratégia de Storage flexível, enquanto rotinas de exclusão rodam em background sem bloqueio.
+- **Cloud Storage Assíncrono:** Integração AWS S3 totalmente desacoplada via Serviço Worker dedicado no ECS Fargate (CloudAMQP). Uploads em massa `Multipart Form-Data` são processados instantaneamente através de uma Estratégia de Storage flexível, enquanto a exclusão de assets no S3 roda em background sem bloqueio.
 - **Otimização de Consultas:** Implementação de `selectinload` do SQLAlchemy (Eager Loading) para eliminar gargalos de N+1 queries em relacionamentos 1:N aninhados.
 - **Gateway de Pagamento & Cobrança:** Integração do Stripe SDK para provisionamento de clientes usando Transações de Banco de Dados Atômicas, unida a um ouvinte de Webhook seguro.
 - **Ingestão de Alta Performance (Bulk Insert):** Processamento em lote atômico para catálogos, garantindo integridade no banco com rollbacks totais automáticos em caso de conflitos de SKUs.
-- **Arquitetura Orientada a Eventos & BI:** Processamento assíncrono em background usando RabbitMQ. Novos provisionamentos de tenants e exclusões críticas do catálogo disparam webhooks analíticos (Business Intelligence) em tempo real no Discord.
+- **Arquitetura Orientada a Eventos & BI:** Processamento assíncrono totalmente desacoplado via CloudAMQP (RabbitMQ). Um Serviço Worker dedicado no ECS Fargate consome duas filas — `nexcore_notifications` (alertas BI no Discord) e `nexcore_tasks` (limpeza de S3). Eventos de Webhook da Stripe (checkout, pagamento, cancelamento) são processados em tempo real e atualizam o estado do tenant atomicamente.
 - **Catálogo Avançado:** Gestão de produtos complexos suportando variações hierárquicas de SKUs, atributos dinâmicos baseados em JSON, preços promocionais, proteções de estoque reservado, e IDs amigáveis autoincrementais usando sequências do PostgreSQL.
 - **Idempotent Soft-Delete & Rastreabilidade:** Mecanismo robusto de `PATCH /restore` aliado a trilhas de auditoria (audit logs) imutáveis salvas com segurança dentro da dimensão isolada do tenant.
 - **Backend-For-Frontend (BFF):** Endpoint de métricas de dashboard agregado projetado para reduzir o número de conexões partindo do frontend e otimizar os tempos de carregamento inicial.
@@ -290,9 +290,11 @@ infrastructure/    # AWS ECS Fargate JSON Task Definitions
   - [x] Chaves de Idempotência (Redis)
   - [x] Caching Semântico de Respostas via Middleware
 
-- [ ] **Fase 10: Mensageria Totalmente Cloud-Native (Em Breve ⚡)**
-  - [ ] Integração com Amazon MQ (RabbitMQ gerenciado)
-  - [ ] URL dinâmica do broker via AWS SSM Parameter Store
-  - [ ] Troca de ambiente cloud/local sem alteração de código
+- [x] **Fase 10: Mensageria Totalmente Cloud-Native (v3.1.0)**
+  - [x] Integração com CloudAMQP (RabbitMQ gerenciado)
+  - [x] URL dinâmica do broker via AWS SSM Parameter Store
+  - [x] Troca de ambiente cloud/local sem alteração de código
+  - [x] Serviço Worker dedicado no ECS Fargate (alertas BI no Discord & limpeza S3 assíncronos)
+  - [x] Ciclo de vida de billing em produção via Webhooks da Stripe (checkout, pagamento, cancelamento)
 
 **Desenvolvido por** [Caio Cerqueira](https://github.com/ccerks) 🚀

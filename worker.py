@@ -20,6 +20,8 @@ def process_notification(ch: BlockingChannel, method: Basic.Deliver, properties:
     """
     try:
         data = json.loads(body)
+        
+        # 1. Alertas de Produto
         if data.get("event") == "PRODUCT_DELETED":
             message = (
                 f"🗑️ **Product Deleted**\n"
@@ -30,6 +32,16 @@ def process_notification(ch: BlockingChannel, method: Basic.Deliver, properties:
             response = requests.post(settings.DISCORD_WEBHOOK_URL, json={"content": message}, timeout=5)
             response.raise_for_status()
             print(f" [x] Discord notification sent for {data.get('sku')}")
+            
+        # 2. Alertas Gerais do Sistema (Tenants, Pagamentos, etc)
+        elif data.get("event") == "SYSTEM_ALERT":
+            message = data.get("message")
+            payload = {
+                "content": f"🚨 **NEXCORE SYSTEM ALERT** 🚨\n```\n{message}\n```"
+            }
+            response = requests.post(settings.DISCORD_WEBHOOK_URL, json=payload, timeout=5)
+            response.raise_for_status()
+            print(" [x] System alert sent to Discord successfully.")
             
     except requests.RequestException as e:
         print(f" [!] Failed to reach Discord API: {e}")

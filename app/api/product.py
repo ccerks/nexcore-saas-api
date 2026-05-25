@@ -181,7 +181,7 @@ def list_products(
     request: Request,
     page: int = Query(1, ge=1, description="Page number"),
     size: int = Query(20, ge=1, le=100, description="Items per page"),
-    name: str | None = Query(None, description="Filter by product name"),
+    search: str | None = Query(None, description="Search by name, sku, description, ean, or ID"),
     db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -193,7 +193,7 @@ def list_products(
         tenant_id=current_user.tenant_id,
         page=page,
         size=size,
-        name_filter=name
+        search_query=search
     )
 
 @router.post("/{product_ref}/images", response_model=ProductResponse)

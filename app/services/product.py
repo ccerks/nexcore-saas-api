@@ -252,18 +252,29 @@ class ProductService:
         tenant_id: UUID,
         page: int = 1,
         size: int = 20,
-        name_filter: str | None = None,
+        search_query: str | None = None,
     ) -> dict:
         """
         Returns a paginated slice of the tenant's active product catalogue.
         Uses selectinload to resolve the images relationship in a single additional
         query, avoiding the N+1 problem.
         """
+        from sqlalchemy import or_, cast, String
+        
         query = db.query(Product).options(selectinload(Product.images)).filter(
             Product.tenant_id == tenant_id, Product.deleted_at == None
         )
-        if name_filter:
-            query = query.filter(Product.name.ilike(f"%{name_filter}%"))
+        
+        if search_query:
+            query = query.filter(
+                or_(
+                    Product.name.ilike(f"%{search_query}%"),
+                    Product.sku.ilike(f"%{search_query}%"),
+                    Product.ean.ilike(f"%{search_query}%"),
+                    Product.description.ilike(f"%{search_query}%"),
+                    cast(Product.friendly_id, String).ilike(f"%{search_query}%")
+                )
+            )
 
         total = query.count()
         pages = math.ceil(total / size) if total > 0 else 1

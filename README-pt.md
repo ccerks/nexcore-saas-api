@@ -60,13 +60,15 @@ flowchart TB
     Cloudflare -->|HTTPS / TLS 1.3| ALB
     ALB -->|Port 8000| API
     
-    API <-->|Async Queries| RDS
-    API <-->|Rate Limit & Distributed Lock| ElastiCache
-    API -->|Publish Events| RabbitMQ
+    API <-->|Queries Assíncronas| RDS
+    API <-->|Rate Limit & Lock Distribuído| ElastiCache
+    API -->|Publicar Eventos| RabbitMQ
     
-    RabbitMQ -->|Consume Events| Worker
-    Worker -->|Async Uploads / Deletions| S3
+    RabbitMQ -->|Consumir Eventos| Worker
+    API <-->|Pre-signed URLs / Uploads| S3
+    Worker -->|Cleanups Async / Thumbnails| S3
     API <-->|Checkout / Sync| Stripe
+    Stripe -.->|Webhooks| API
     Worker -->|BI Analytics| Discord
 ```
 
@@ -76,17 +78,18 @@ O NexCore utiliza uma rigorosa topologia de banco de dados multidimensional. Ent
 ```mermaid
 erDiagram
     public_TENANTS ||--o{ public_USERS : "has"
-    public_TENANTS ||--o{ tenant_PRODUCTS : "manages"
-    public_TENANTS ||--o{ tenant_AUDIT_LOGS : "has records"
-    public_USERS ||--o{ tenant_AUDIT_LOGS : "performs"
-    tenant_PRODUCTS ||--o{ tenant_PRODUCTS : "parent/child"
-    tenant_PRODUCTS ||--o{ tenant_PRODUCT_IMAGES : "gallery"
+    public_TENANTS ||--o{ tenant_slug_PRODUCTS : "manages"
+    public_TENANTS ||--o{ tenant_slug_AUDIT_LOGS : "has records"
+    public_USERS ||--o{ tenant_slug_AUDIT_LOGS : "performs"
+    tenant_slug_PRODUCTS ||--o{ tenant_slug_PRODUCTS : "parent/child"
+    tenant_slug_PRODUCTS ||--o{ tenant_slug_PRODUCT_IMAGES : "gallery"
 
     public_TENANTS {
         uuid id PK
         string name
         string slug
         boolean is_active
+        datetime created_at
         string stripe_customer_id "Billing"
         string stripe_subscription_id "Billing"
     }
@@ -96,22 +99,33 @@ erDiagram
         uuid tenant_id FK "Global Anchor"
         string username "Unique Identity"
         string email
+        string hashed_password
+        string full_name
         string role "RBAC"
+        boolean is_active
+        datetime password_expires_at
+        datetime created_at
+        datetime updated_at
+        uuid created_by FK
+        uuid updated_by FK
     }
 
-    tenant_PRODUCTS {
+    tenant_slug_PRODUCTS {
         uuid id PK
         bigint friendly_id "Auto-increment Sequence"
         uuid tenant_id FK "Cross-Schema Ref"
         uuid parent_id FK "Variations"
         string name
+        string description
         string sku "Unique Store Identifier"
+        string ean
         boolean is_active "Business State"
+        boolean is_variation
         float price
         float promotional_price
         bigint stock
         bigint reserved_stock "Anti-Overselling Guard"
-        json attributes
+        jsonb attributes
         datetime created_at
         datetime updated_at
         uuid last_updated_by FK
@@ -120,7 +134,7 @@ erDiagram
         bigint deactivation_count
     }
     
-    tenant_PRODUCT_IMAGES {
+    tenant_slug_PRODUCT_IMAGES {
         uuid id PK
         uuid product_id FK
         string url "S3 Object Link"
@@ -129,7 +143,7 @@ erDiagram
         datetime created_at
     }
 
-    tenant_AUDIT_LOGS {
+    tenant_slug_AUDIT_LOGS {
         uuid id PK
         uuid tenant_id FK "Cross-Schema Ref"
         uuid user_id FK "Actor Ref"

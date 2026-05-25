@@ -12,6 +12,7 @@ from app.schemas.product import ProductCreate, ProductResponse, ProductUpdate
 from app.schemas.pagination import PaginatedResponse
 from app.services.product import ProductService
 from app.services.storage import StorageService
+from app.services.audit import AuditService
 from app.core.limiter import limiter
 
 router = APIRouter(route_class=IdempotentRoute)
@@ -130,11 +131,11 @@ def bulk_create_products(
 
     return created_products
 
-@router.patch("/{product_id}", response_model=ProductResponse)
+@router.patch("/{product_ref}", response_model=ProductResponse)
 @limiter.limit("60/minute", key_func=user_token_key)
 def update_product(
     request: Request,
-    product_id: UUID,
+    product_ref: str,
     product_in: ProductUpdate,
     db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user)
@@ -146,6 +147,10 @@ def update_product(
     ensure_tenant_context(current_user)
     ensure_admin_privileges(current_user)
     
+    target_product = ProductService.resolve_product(db, current_user.tenant_id, product_ref)
+    if not target_product:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found.")
+
     update_data = product_in.model_dump(exclude_unset=True)
     
     if not update_data:
@@ -156,7 +161,7 @@ def update_product(
 
     product = ProductService.update(
         db=db,
-        product_id=product_id,
+        product_id=target_product.id,
         product_in=update_data,
         tenant_id=current_user.tenant_id,
         user_id=current_user.id
@@ -191,11 +196,11 @@ def list_products(
         name_filter=name
     )
 
-@router.post("/{product_id}/images", response_model=ProductResponse)
+@router.post("/{product_ref}/images", response_model=ProductResponse)
 @limiter.limit("30/minute", key_func=user_token_key)
 async def upload_product_images(
     request: Request,
-    product_id: UUID,
+    product_ref: str,
     files: List[UploadFile] = File(...),
     db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user)
@@ -207,29 +212,35 @@ async def upload_product_images(
     ensure_tenant_context(current_user)
     ensure_admin_privileges(current_user)
     
-    product = db.query(Product).filter(
-        Product.id == product_id, 
-        Product.tenant_id == current_user.tenant_id, 
-        Product.deleted_at == None
-    ).first()
-    
-    if not product:
+    target_product = ProductService.resolve_product(db, current_user.tenant_id, product_ref)
+    if not target_product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found.")
 
     for file in files:
-        image_url = await StorageService.save_product_image(file, str(current_user.tenant_id), str(product_id))
-        ProductService.add_image_record(db, product_id, current_user.tenant_id, image_url, file.filename)
+        image_url = await StorageService.save_product_image(file, str(current_user.tenant_id), str(target_product.id))
+        ProductService.add_image_record(db, target_product.id, current_user.tenant_id, image_url, file.filename)
         
     db.commit()
-    db.refresh(product)
-    
-    return product
+    db.refresh(target_product)
 
-@router.patch("/{product_id}/images/{image_id}/main", response_model=ProductResponse)
+    AuditService.log_action(
+        db=db,
+        tenant_id=current_user.tenant_id,
+        user_id=current_user.id,
+        action="UPLOAD_IMAGES",
+        entity_name="Product",
+        entity_id=str(target_product.id),
+        changes={"file_count": len(files)}
+    )
+    db.commit()
+    
+    return target_product
+
+@router.patch("/{product_ref}/images/{image_id}/main", response_model=ProductResponse)
 @limiter.limit("30/minute", key_func=user_token_key)
 def set_main_product_image(
     request: Request,
-    product_id: UUID,
+    product_ref: str,
     image_id: UUID,
     db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user)
@@ -238,9 +249,13 @@ def set_main_product_image(
     ensure_tenant_context(current_user)
     ensure_admin_privileges(current_user)
     
+    target_product = ProductService.resolve_product(db, current_user.tenant_id, product_ref)
+    if not target_product:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found.")
+
     success = ProductService.set_main_image(
         db=db,
-        product_id=product_id,
+        product_id=target_product.id,
         image_id=image_id,
         tenant_id=current_user.tenant_id
     )
@@ -251,18 +266,25 @@ def set_main_product_image(
             detail="Product or Image not found."
         )
         
-    product = db.query(Product).filter(
-        Product.id == product_id, 
-        Product.tenant_id == current_user.tenant_id
-    ).first()
-    
-    return product
+    AuditService.log_action(
+        db=db,
+        tenant_id=current_user.tenant_id,
+        user_id=current_user.id,
+        action="SET_MAIN_IMAGE",
+        entity_name="Product",
+        entity_id=str(target_product.id),
+        changes={"image_id": str(image_id)}
+    )
+    db.commit()
 
-@router.delete("/{product_id}/images/{image_id}", status_code=status.HTTP_204_NO_CONTENT)
+    db.refresh(target_product)
+    return target_product
+
+@router.delete("/{product_ref}/images/{image_id}", status_code=status.HTTP_204_NO_CONTENT)
 @limiter.limit("60/minute", key_func=user_token_key)
 def delete_product_image(
     request: Request,
-    product_id: UUID,
+    product_ref: str,
     image_id: UUID,
     db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user)
@@ -271,9 +293,13 @@ def delete_product_image(
     ensure_tenant_context(current_user)
     ensure_admin_privileges(current_user)
     
+    target_product = ProductService.resolve_product(db, current_user.tenant_id, product_ref)
+    if not target_product:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found.")
+
     success = ProductService.delete_image_record(
         db=db,
-        product_id=product_id,
+        product_id=target_product.id,
         image_id=image_id,
         tenant_id=current_user.tenant_id
     )
@@ -284,13 +310,24 @@ def delete_product_image(
             detail="Image or Product not found."
         )
         
+    AuditService.log_action(
+        db=db,
+        tenant_id=current_user.tenant_id,
+        user_id=current_user.id,
+        action="DELETE_IMAGE",
+        entity_name="Product",
+        entity_id=str(target_product.id),
+        changes={"image_id": str(image_id)}
+    )
+    db.commit()
+
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-@router.delete("/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{product_ref}", status_code=status.HTTP_204_NO_CONTENT)
 @limiter.limit("60/minute", key_func=user_token_key)
 def delete_product(
     request: Request,
-    product_id: UUID,
+    product_ref: str,
     db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -298,9 +335,13 @@ def delete_product(
     ensure_tenant_context(current_user)
     ensure_admin_privileges(current_user)
     
+    target_product = ProductService.resolve_product(db, current_user.tenant_id, product_ref)
+    if not target_product:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found.")
+
     success = ProductService.delete(
         db=db,
-        product_id=product_id,
+        product_id=target_product.id,
         tenant_id=current_user.tenant_id,
         user_id=current_user.id
     )
@@ -309,11 +350,11 @@ def delete_product(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found or already deleted.")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-@router.patch("/{product_id}/restore", response_model=ProductResponse)
+@router.patch("/{product_ref}/restore", response_model=ProductResponse)
 @limiter.limit("30/minute", key_func=user_token_key)
 def restore_product(
     request: Request,
-    product_id: UUID,
+    product_ref: str,
     db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -321,9 +362,13 @@ def restore_product(
     ensure_tenant_context(current_user)
     ensure_admin_privileges(current_user)
 
+    target_product = ProductService.resolve_product(db, current_user.tenant_id, product_ref, include_deleted=True)
+    if not target_product:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found.")
+
     product = ProductService.restore(
         db=db,
-        product_id=product_id,
+        product_id=target_product.id,
         tenant_id=current_user.tenant_id,
         user_id=current_user.id
     )

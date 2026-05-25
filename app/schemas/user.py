@@ -14,7 +14,6 @@ def validate_strong_password(v: str) -> str:
 
 class UserCreate(BaseModel):
     tenant_id: Optional[UUID] = Field(None, description="Bound tenant ID.")
-    # Architectural Fix: Mandatory friendly identifier
     username: str = Field(..., description="Unique alphanumeric identifier (no spaces).", examples=["ashketchum"])
     email: str = Field(..., examples=["employee@acme-corp.com"])
     password: str = Field(..., description="Must contain 8+ chars, 1 digit, 1 uppercase/symbol.")
@@ -30,7 +29,6 @@ class UserCreate(BaseModel):
         return validate_strong_password(v)
 
 class UserUpdatePassword(BaseModel):
-    """DTO strictly dedicated to secure password rotation."""
     current_password: str = Field(..., description="Required to verify current identity.")
     new_password: str = Field(..., description="The new strong password.")
 
@@ -40,18 +38,21 @@ class UserUpdatePassword(BaseModel):
         return validate_strong_password(v)
 
 class UserUpdateRole(BaseModel):
-    """DTO strictly dedicated to RBAC privilege escalation/de-escalation."""
     role: Literal["superadmin", "admin", "user"] = Field(..., description="The new target role.")
 
 class UserResponse(BaseModel):
     id: UUID = Field(...)
     tenant_id: Optional[UUID] = Field(None)
-    # Architectural Fix: Return friendly identifier in responses
     username: str = Field(...)
     email: str = Field(...)
     full_name: Optional[str] = Field(None)
     role: str = Field(...)
     is_active: bool = Field(..., description="Operational status. False indicates a soft-deleted or suspended user.")
+    
+    # Audit trail
     created_at: datetime = Field(...)
+    updated_at: Optional[datetime] = Field(None)
+    created_by: Optional[UUID] = Field(None)
+    updated_by: Optional[UUID] = Field(None)
 
     model_config = ConfigDict(from_attributes=True)

@@ -235,6 +235,7 @@ class TenantService:
                 "is_active": db_tenant.is_active,
                 "created_at": db_tenant.created_at,
                 "master_email": master_email,
+                "master_user_id": master_user.id,
                 "temporary_password": temp_pwd,
                 "expires_in": "15 minutes"
             }

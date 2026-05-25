@@ -56,6 +56,25 @@ class ProductService:
     # -------------------------------------------------------------------------
     # CRUD
     # -------------------------------------------------------------------------
+    
+    @staticmethod
+    def resolve_product(db: Session, tenant_id: UUID, product_ref: str, include_deleted: bool = False) -> Optional[Product]:
+        """
+        Resolves a product dynamically by UUID, friendly_id (number), or SKU (string).
+        """
+        import uuid
+        query = db.query(Product).filter(Product.tenant_id == tenant_id)
+        if not include_deleted:
+            query = query.filter(Product.deleted_at == None)
+            
+        try:
+            parsed_id = uuid.UUID(product_ref)
+            return query.filter(Product.id == parsed_id).first()
+        except ValueError:
+            if product_ref.isdigit():
+                return query.filter(Product.friendly_id == int(product_ref)).first()
+            else:
+                return query.filter(Product.sku == product_ref).first()
 
     @staticmethod
     def create(

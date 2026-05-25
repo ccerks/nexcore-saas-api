@@ -25,5 +25,6 @@ class TenantResponse(BaseModel):
 
 class TenantProvisionResponse(TenantResponse):
     master_email: str = Field(..., description="Generated email for the initial administrator.")
+    master_user_id: UUID = Field(..., description="ID of the generated master admin user.")
     temporary_password: str = Field(..., description="Strong temporary password (15-minute TTL).")
     expires_in: str = Field("15 minutes")

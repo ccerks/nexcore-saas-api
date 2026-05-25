@@ -21,6 +21,11 @@ class User(Base):
     role = Column(String, default="user")
     is_active = Column(Boolean, default=True)
     password_expires_at = Column(DateTime(timezone=True), nullable=True)
+    
+    # Audit Trail
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    created_by = Column(UUID(as_uuid=True), ForeignKey("public.users.id", ondelete="SET NULL"), nullable=True)
+    updated_by = Column(UUID(as_uuid=True), ForeignKey("public.users.id", ondelete="SET NULL"), nullable=True)
 
     tenant = relationship("Tenant", back_populates="users")

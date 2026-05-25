@@ -20,6 +20,7 @@ api_description = """
 ### 🌟 Core Features
 * **Physical Isolation (Dedicated Schemas):** Each tenant owns a secure, dedicated data dimension.
 * **Stateless Security:** JWT authentication and Role-Based Access Control (RBAC).
+* **Universal Resolver Pattern:** Dynamic API endpoints supporting seamless lookup by UUID, numerical Friendly ID, or generic SKU via URL strategy configuration (`?resolve_by=`).
 * **High Performance:** Real-time database aggregations (BFF Dashboard).
 * **Financial Integration:** Atomic and secure Stripe webhooks.
 * **Observability:** Native Prometheus APM metrics tracking.
@@ -31,7 +32,7 @@ tags_metadata = [
     {"name": "Authentication", "description": "JWT Token generation and validation."},
     {"name": "Tenants", "description": "Global tenant management and billing compliance."},
     {"name": "Users", "description": "Isolated user management within a specific tenant's ecosystem."},
-    {"name": "Products", "description": "Catalog management with dimensional isolation (Schemas)."},
+    {"name": "Products", "description": "Catalog management with dimensional isolation and Universal Resolution logic."},
     {"name": "Dashboard", "description": "Heavy mathematical aggregations executed directly on the PostgreSQL engine."},
     {"name": "Payments & Webhooks", "description": "Secure Stripe integration for subscription management."},
     {"name": "Audit & Logs", "description": "Immutable traceability of all critical system actions."},
@@ -40,7 +41,7 @@ tags_metadata = [
 app = FastAPI(
     title="NexCore SaaS API",
     description=api_description,
-    version="3.1.0",
+    version="3.1.1",
     openapi_url="/api/v1/openapi.json",
     openapi_tags=tags_metadata,
     contact={

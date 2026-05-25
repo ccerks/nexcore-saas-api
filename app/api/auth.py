@@ -10,7 +10,15 @@ from app.schemas.token import Token
 
 router = APIRouter()
 
-@router.post("/login", response_model=Token)
+@router.post(
+    "/login", 
+    response_model=Token,
+    summary="Authenticate User & Generate JWT",
+    responses={
+        401: {"description": "Incorrect email or password. Token generation failed."},
+        429: {"description": "Too Many Requests. Rate limit exceeded (5/minute)."}
+    }
+)
 @limiter.limit("5/minute")
 def login(
     request: Request,  
@@ -18,8 +26,8 @@ def login(
     form_data: OAuth2PasswordRequestForm = Depends()
 ):
     """
-    Authenticates a user and returns a JWT access token.
-    Protected by Rate Limiting (Maximum of 5 attempts per minute per IP).
+    Authenticates a user against the global identity table and returns a stateless JWT access token.
+    Protected by strict Redis-backed Rate Limiting to prevent brute-force attacks.
     """
     user = UserService.authenticate(db, email=form_data.username, password=form_data.password)
     

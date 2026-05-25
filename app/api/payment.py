@@ -3,7 +3,6 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 import stripe
 
-
 from app.core.config import settings
 from app.db.session import get_db
 from app.services.tenant import TenantService
@@ -17,7 +16,13 @@ from app.core.idempotency import IdempotentRoute
 router = APIRouter(route_class=IdempotentRoute)
 
 
-@router.post("/webhook")
+@router.post(
+    "/webhook",
+    summary="Stripe Billing Webhook Listener",
+    responses={
+        400: {"description": "Invalid cryptographic signature or malformed payload."}
+    }
+)
 async def stripe_webhook(
     request: Request,
     stripe_signature: str = Header(None, alias="Stripe-Signature"),
@@ -195,7 +200,14 @@ async def stripe_webhook(
     return {"status": "success"}
 
 
-@router.post("/checkout", response_model=CheckoutSessionResponse)
+@router.post(
+    "/checkout", 
+    response_model=CheckoutSessionResponse,
+    summary="Generate Stripe Checkout URL",
+    responses={
+        400: {"description": "Invalid Price ID or Checkout Generation Failed."}
+    }
+)
 def create_checkout(
     request: CheckoutSessionRequest,
     current_user: User = Depends(get_current_user)

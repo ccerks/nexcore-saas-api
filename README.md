@@ -2,7 +2,7 @@
 
 [🇧🇷 Leia em Português](README-pt.md)
 
-![Version](https://img.shields.io/badge/version-3.1.0-blue.svg)
+![Version](https://img.shields.io/badge/version-3.1.1-blue.svg)
 ![Python](https://img.shields.io/badge/Python-3.10+-blue.svg?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-005571?logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-336791?logo=postgresql&logoColor=white)
@@ -16,7 +16,7 @@
 ![Pytest](https://img.shields.io/badge/Pytest-Certified-brightgreen.svg?logo=pytest)
 ![CI/CD](https://img.shields.io/badge/CI%2FCD-GitHub_Actions-2088FF?logo=githubactions&logoColor=white)
 
-NexCore is a robust, production-ready Multi-Tenant SaaS backend. In version 3.1.0, the architecture was completed with a **fully Event-Driven Cloud-Native deployment**: a dedicated ECS Fargate Worker Service consuming a managed RabbitMQ broker (CloudAMQP), a full Stripe billing lifecycle via Webhooks, and secrets injected at runtime via AWS SSM Parameter Store — ensuring absolute physical data isolation, Edge Security, real-time Observability, and Network Resilience.
+NexCore is a robust, production-ready Multi-Tenant SaaS backend. In version 3.1.1, the architecture was elevated with a **Universal Resolver Pattern** and a **fully Event-Driven Cloud-Native deployment**: a dedicated ECS Fargate Worker Service consuming a managed RabbitMQ broker (CloudAMQP), a full Stripe billing lifecycle via Webhooks, and secrets injected at runtime via AWS SSM Parameter Store — ensuring absolute physical data isolation, Edge Security, real-time Observability, and Network Resilience.
 
 ## 🏗️ Architecture & Stack
 - **Framework:** [FastAPI](https://fastapi.tiangolo.com/) (Async, Type Safety, OpenAPI)
@@ -33,7 +33,6 @@ NexCore is a robust, production-ready Multi-Tenant SaaS backend. In version 3.1.
 - **Validation:** [Pydantic V2](https://docs.pydantic.dev/)
 - **Security:** JWT Authentication, Cross-Schema SQL Sniper Queries, and Idempotency Keys (Network Retry Shields)
 - **Payments:** [Stripe Python SDK](https://stripe.com/docs/api)
-- **Front-End:** Vanilla HTML/CSS/JS Premium Landing Page
 
 ### ☁️ Cloud Architecture & Topology
 NexCore operates within a highly available Serverless architecture on AWS, fronted by Cloudflare for edge caching and DDoS protection.
@@ -143,6 +142,7 @@ erDiagram
 
 ## 🌟 Key Features
 - **Enterprise Multi-tenancy:** Physical data isolation via dynamically generated PostgreSQL schemas per tenant. Prevents data leakage at the database engine level via a strict `get_tenant_db` dependency router.
+- **Universal Resolver Pattern (Clean Code):** Eliminated endpoint redundancy by implementing dynamic route strategies, allowing precise, collision-free resource lookups via UUID, numerical IDs, or exact SKUs using Query Parameters.
 - **Network Resilience & Idempotency:** Implemented `IdempotentRoute` Middleware via Redis to cache exact HTTP responses, guaranteeing that critical POST/PATCH operations (e.g. checkouts) are never executed twice during network retries or frontend hiccups.
 - **Edge Security & HTTPS:** Production deployment behind an AWS Application Load Balancer with strict SSL/TLS encryption and Cloudflare Proxy.
 - **Observability (APM):** Prometheus `/metrics` exposition tracking request latency, status codes, and HTTP method distributions in real-time.
@@ -290,11 +290,11 @@ infrastructure/    # AWS ECS Fargate JSON Task Definitions
   - [x] Idempotency Keys (Redis)
   - [x] Semantic Response Caching via Middleware
 
-- [x] **Phase 10: Full Cloud-Native Messaging (v3.1.0)**
+- [x] **Phase 10: Full Cloud-Native Messaging (v3.1.1)**
   - [x] CloudAMQP (Managed RabbitMQ) integration
   - [x] Dynamic broker URL via AWS SSM Parameter Store
-  - [x] Zero-code-change cloud/local environment switching
   - [x] Dedicated ECS Fargate Worker Service (async Discord BI alerts & S3 cleanup)
   - [x] Stripe Webhook production billing lifecycle (checkout, payment, cancellation)
+  - [x] Universal Resolver Pattern for collision-free SKU/ID dynamic lookups
 
 **Developed by** [Caio Cerqueira](https://github.com/ccerks) 🚀

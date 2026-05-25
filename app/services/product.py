@@ -18,27 +18,15 @@ from app.services.messenger import MessengerService
 
 logger = logging.getLogger(__name__)
 
-
 class ProductService:
     """
     Encapsulates the complete lifecycle and business rules for the Product entity.
     Responsibilities: SKU uniqueness, soft-delete/restore, free-tier quota enforcement,
     image management, and audit trail emission.
-    
     """
-
-    # -------------------------------------------------------------------------
-    # Tier helpers (DRY: single source of truth consumed by the API layer)
-    # -------------------------------------------------------------------------
 
     @staticmethod
     def is_free_tier(db: Session, tenant_id: UUID) -> bool:
-        """
-        Returns True when the tenant has no active Stripe subscription,
-        meaning they are operating under the free-tier quota.
-        Uses a cross-schema raw query because the tenant record lives in the
-        public schema while this service executes inside a tenant schema context.
-        """
         row = db.execute(
             text("SELECT stripe_subscription_id FROM public.tenants WHERE id = :tid"),
             {"tid": str(tenant_id)},
@@ -47,26 +35,35 @@ class ProductService:
 
     @staticmethod
     def count_active_products(db: Session, tenant_id: UUID) -> int:
-        """Returns the number of non-deleted products for a given tenant."""
         return (
             db.query(Product)
             .filter(Product.tenant_id == tenant_id, Product.deleted_at == None)
             .count()
         )
 
-    # -------------------------------------------------------------------------
-    # CRUD
-    # -------------------------------------------------------------------------
-    
     @staticmethod
-    def resolve_product(db: Session, tenant_id: UUID, product_ref: str, include_deleted: bool = False) -> Optional[Product]:
+    def resolve_product(
+        db: Session, 
+        tenant_id: UUID, 
+        product_ref: str, 
+        include_deleted: bool = False,
+        strategy: str = "auto"
+    ) -> Optional[Product]:
         """
-        Resolves a product dynamically by UUID, friendly_id (number), or SKU (string).
+        Resolves a product dynamically. 
+        Explicit strategy ('uuid', 'friendly_id', 'sku') overrides the 'auto' heuristic.
         """
         import uuid
         query = db.query(Product).filter(Product.tenant_id == tenant_id)
         if not include_deleted:
             query = query.filter(Product.deleted_at == None)
+            
+        if strategy == "uuid":
+            return query.filter(Product.id == uuid.UUID(product_ref)).first()
+        elif strategy == "friendly_id":
+            return query.filter(Product.friendly_id == int(product_ref)).first()
+        elif strategy == "sku":
+            return query.filter(Product.sku == product_ref).first()
             
         try:
             parsed_id = uuid.UUID(product_ref)
@@ -81,12 +78,6 @@ class ProductService:
     def create(
         db: Session, product_in: ProductCreate, tenant_id: UUID, user_id: UUID
     ) -> Optional[Product]:
-        """
-        Creates a new product.
-        If a soft-deleted product with the same SKU exists, it is restored
-        and updated with the incoming data instead of creating a duplicate.
-        Returns None if an active product with the same SKU already exists.
-        """
         existing = ProductService.get_by_sku(
             db=db, tenant_id=tenant_id, sku=product_in.sku, include_deleted=True
         )
@@ -137,10 +128,6 @@ class ProductService:
         tenant_id: UUID,
         user_id: UUID,
     ) -> Optional[List[Product]]:
-        """
-        Performs an atomic batch insertion.
-        The entire batch is rolled back on any SKU conflict (IntegrityError).
-        """
         try:
             db_products = [
                 Product(**p.model_dump(), tenant_id=tenant_id, last_updated_by=user_id)
@@ -168,7 +155,6 @@ class ProductService:
         tenant_id: UUID,
         user_id: UUID,
     ) -> Optional[Product]:
-        """Applies a partial (PATCH) update to a product record."""
         product = db.query(Product).filter(
             Product.id == product_id,
             Product.tenant_id == tenant_id,
@@ -192,11 +178,6 @@ class ProductService:
 
     @staticmethod
     def delete(db: Session, product_id: UUID, tenant_id: UUID, user_id: UUID) -> bool:
-        """
-        Performs a logical (soft) delete.
-        Sets deleted_at, deactivates the product, and dispatches an async
-        notification to the message queue for external system synchronisation.
-        """
         product = db.query(Product).filter(
             Product.id == product_id,
             Product.tenant_id == tenant_id,
@@ -227,7 +208,6 @@ class ProductService:
 
     @staticmethod
     def restore(db: Session, product_id: UUID, tenant_id: UUID, user_id: UUID) -> Optional[Product]:
-        """Idempotent restoration of a soft-deleted product."""
         product = db.query(Product).filter(
             Product.id == product_id,
             Product.tenant_id == tenant_id,
@@ -255,11 +235,6 @@ class ProductService:
         size: int = 20,
         search_query: str | None = None,
     ) -> dict:
-        """
-        Returns a paginated slice of the tenant's active product catalogue.
-        Uses selectinload to resolve the images relationship in a single additional
-        query, avoiding the N+1 problem.
-        """
         from sqlalchemy import or_, cast, String
         
         query = db.query(Product).options(selectinload(Product.images)).filter(
@@ -286,24 +261,13 @@ class ProductService:
     def get_by_sku(
         db: Session, tenant_id: UUID, sku: str, include_deleted: bool = False
     ) -> Optional[Product]:
-        """Retrieves a product by its SKU within the tenant's scope."""
         query = db.query(Product).filter(Product.tenant_id == tenant_id, Product.sku == sku)
         if not include_deleted:
             query = query.filter(Product.deleted_at == None)
         return query.first()
 
-    # -------------------------------------------------------------------------
-    # Image management
-    # -------------------------------------------------------------------------
-
     @staticmethod
     def _dispatch_image_cleanup(file_path: str) -> None:
-        """
-        Publishes a delete_image task to RabbitMQ for asynchronous storage cleanup.
-        Failures are logged but do not propagate — the image record is always deleted
-        from the database regardless of the MQ outcome. Orphan cleanup can be retried
-        from the queue or via a periodic reconciliation job.
-        """
         try:
             connection = pika.BlockingConnection(pika.URLParameters(settings.RABBITMQ_URL))
             channel = connection.channel()
@@ -323,10 +287,6 @@ class ProductService:
     def add_image_record(
         db: Session, product_id: UUID, tenant_id: UUID, url: str, filename: str
     ) -> None:
-        """
-        Inserts a new ProductImage record.
-        The first image uploaded to a product is automatically promoted to main.
-        """
         existing_count = db.query(ProductImage).filter(ProductImage.product_id == product_id).count()
         image_record = ProductImage(
             product_id=product_id,
@@ -339,7 +299,6 @@ class ProductService:
 
     @staticmethod
     def set_main_image(db: Session, product_id: UUID, image_id: UUID, tenant_id: UUID) -> bool:
-        """Atomically promotes one image to main and demotes all others."""
         product = db.query(Product).filter(Product.id == product_id, Product.tenant_id == tenant_id).first()
         if not product:
             return False
@@ -359,7 +318,6 @@ class ProductService:
     def delete_image_record(
         db: Session, product_id: UUID, image_id: UUID, tenant_id: UUID
     ) -> bool:
-        """Deletes an image record and dispatches async storage cleanup."""
         product = db.query(Product).filter(Product.id == product_id, Product.tenant_id == tenant_id).first()
         if not product:
             return False

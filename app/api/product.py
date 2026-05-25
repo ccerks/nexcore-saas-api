@@ -30,7 +30,7 @@ def ensure_tenant_context(user: User):
         )
 
 def ensure_admin_privileges(user: User):
-    """Architectural Shield: Enforces strict RBAC constraints for orthogonal mutations."""
+    """Architectural Shield: Enforces strict RBAC constraints for orthogonal mutations. """
     if user.role not in ["admin", "superadmin"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

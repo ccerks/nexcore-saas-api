@@ -24,6 +24,7 @@ class ProductService:
     Encapsulates the complete lifecycle and business rules for the Product entity.
     Responsibilities: SKU uniqueness, soft-delete/restore, free-tier quota enforcement,
     image management, and audit trail emission.
+    
     """
 
     # -------------------------------------------------------------------------

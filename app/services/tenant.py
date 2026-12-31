@@ -12,7 +12,7 @@ from app.models.audit import AuditLog
 from app.models.product_image import ProductImage
 from app.schemas.tenant import TenantCreate
 from app.services.stripe_service import StripeService
-from app.db.session import engine, Base, reset_search_path
+from app.db.session import Base, reset_search_path
 
 from app.services.user import UserService
 from app.schemas.user import UserCreate
@@ -159,7 +159,17 @@ class TenantService:
         Returns a rich dictionary to prevent SQLAlchemy post-commit expiration issues.
         """
         db.execute(text('SET search_path TO "public"'))
-        db_tenant = Tenant(**tenant_in.model_dump())
+
+        master_email = str(tenant_in.master_email) if tenant_in.master_email else f"master@{tenant_in.slug}.com"
+        master_username = tenant_in.master_username or f"master_{uuid.uuid4().hex[:6]}"
+
+        if UserService.get_by_username(db, username=master_username):
+            raise ValueError(f"Master username '{master_username}' is already in use.")
+
+        if UserService.get_by_email(db, email=master_email):
+            raise ValueError(f"Master email '{master_email}' is already in use.")
+
+        db_tenant = Tenant(name=tenant_in.name, slug=tenant_in.slug)
         db.add(db_tenant)
         db.flush() 
 
@@ -176,18 +186,14 @@ class TenantService:
             db.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema_name}"'))
             db.commit()
             
-            with engine.connect().execution_options(schema_translate_map={None: schema_name}) as conn:
-                Base.metadata.create_all(
-                    conn, 
-                    tables=[Product.__table__, ProductImage.__table__, AuditLog.__table__]
-                )
-                conn.commit()
+            conn = db.connection().execution_options(schema_translate_map={None: schema_name})
+            Base.metadata.create_all(
+                conn,
+                tables=[Product.__table__, ProductImage.__table__, AuditLog.__table__]
+            )
+            db.commit()
                 
             temp_pwd = generate_temporary_password()
-
-            master_email = f"master@{db_tenant.slug}.com"
-            random_suffix = uuid.uuid4().hex[:6]
-            master_username = f"master_{random_suffix}"
             
             admin_in = UserCreate(
                 tenant_id=db_tenant.id,
@@ -211,7 +217,7 @@ class TenantService:
                 AuditService.log_action(
                     db=db, tenant_id=db_tenant.id, user_id=None, action="PROVISION_MASTER_USER",
                     entity_name="User", entity_id=master_email,
-                    changes={"email": master_email, "role": "admin"}
+                    changes={"username": master_username, "email": master_email, "role": "admin"}
                 )
                 db.commit()
             finally:
@@ -221,7 +227,8 @@ class TenantService:
                 f"[TENANT PROVISIONED]\n"
                 f"Tenant: {db_tenant.name}\n"
                 f"Slug: {db_tenant.slug}\n"
-                f"Master Email: master@{db_tenant.slug}.com"
+                f"Master Username: {master_username}\n"
+                f"Master Email: {master_email}"
             )
 
             return {

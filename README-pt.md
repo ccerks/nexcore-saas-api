@@ -1,88 +1,93 @@
-# NexCore SaaS API 🚀
+# NexCore SaaS API
 
-[🇺🇸 Read in English](README.md)
+[Read in English](README.md)
 
-![Version](https://img.shields.io/badge/version-3.1.0-blue.svg)
+![Version](https://img.shields.io/badge/version-3.2.0-blue.svg)
 ![Python](https://img.shields.io/badge/Python-3.10+-blue.svg?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-005571?logo=fastapi)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-336791?logo=postgresql&logoColor=white)
-![Redis](https://img.shields.io/badge/Redis-DC382D?logo=redis&logoColor=white)
-![RabbitMQ](https://img.shields.io/badge/RabbitMQ-FF6600?logo=rabbitmq&logoColor=white)
-![Prometheus](https://img.shields.io/badge/Prometheus-E6522C?logo=prometheus&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Neon-336791?logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-Upstash-DC382D?logo=redis&logoColor=white)
+![RabbitMQ](https://img.shields.io/badge/RabbitMQ-CloudAMQP-FF6600?logo=rabbitmq&logoColor=white)
+![AWS ECS](https://img.shields.io/badge/AWS_ECS_Fargate-us--east--2-FF9900?logo=amazonaws&logoColor=white)
 ![AWS S3](https://img.shields.io/badge/AWS_S3-569A31?logo=amazons3&logoColor=white)
-![AWS ECS](https://img.shields.io/badge/AWS_Fargate-FF9900?logo=amazonaws&logoColor=white)
-![Stripe](https://img.shields.io/badge/Stripe-626CD9?logo=Stripe&logoColor=white)
-![Pytest](https://img.shields.io/badge/Pytest-Certified-brightgreen.svg?logo=pytest)
+![Stripe](https://img.shields.io/badge/Stripe-626CD9?logo=stripe&logoColor=white)
 ![CI/CD](https://img.shields.io/badge/CI%2FCD-GitHub_Actions-2088FF?logo=githubactions&logoColor=white)
 
-O NexCore é um backend SaaS Multi-Tenant robusto e pronto para produção. Na versão 3.1.0, a arquitetura foi concluída com um **deploy Cloud-Native totalmente orientado a eventos**: um Serviço Worker dedicado no ECS Fargate consumindo um broker RabbitMQ gerenciado (CloudAMQP), ciclo de vida completo de billing via Webhooks da Stripe, e segredos injetados em runtime via AWS SSM Parameter Store — garantindo isolamento físico absoluto de dados, Segurança de Borda, Observabilidade em tempo real e Resiliência de Rede.
+O NexCore é um backend SaaS multi-tenant desenvolvido com FastAPI e isolamento físico por schema no PostgreSQL, operando em produção na AWS ECS Fargate (`us-east-2`) com processamento assíncrono em background, persistência serverless gerenciada e CI/CD automatizado.
 
-## 🏗️ Arquitetura & Stack
-- **Framework:** [FastAPI](https://fastapi.tiangolo.com/) (Assíncrono, Type Safety, OpenAPI)
-- **Banco de Dados:** [PostgreSQL](https://www.postgresql.org/) com [SQLAlchemy 2.0](https://www.sqlalchemy.org/)
-- **Multi-Tenancy:** Schemas Dedicados no PostgreSQL (Isolamento Físico)
-- **Observabilidade:** Métricas Prometheus & Alertas via Discord
-- **Testes:** [Pytest](https://docs.pytest.org/) & [Faker](https://faker.readthedocs.io/) (Abordagem TDD com Roteamento Dinâmico de Schema)
-- **Migrações:** [Alembic](https://alembic.sqlalchemy.org/) (Roteamento Dinâmico de Schema)
-- **Cache & Rate Limiting:** [Redis](https://redis.io/)
-- **Message Broker:** [RabbitMQ](https://www.rabbitmq.com/) via [CloudAMQP](https://www.cloudamqp.com/) (Gerenciado, Orientado a Eventos — 2 filas dedicadas: `nexcore_notifications` & `nexcore_tasks`)
-- **Armazenamento Assíncrono:** `aiofiles` para manipulação de mídia local sem bloqueios (non-blocking)
-- **Infraestrutura Cloud & Storage:** AWS ECS Fargate (Serverless Compute — 2 serviços: API + Worker), AWS ALB (Load Balancing), AWS ACM (SSL), Cloudflare DNS, AWS S3, AWS SSM Parameter Store e CloudAMQP
-- **Containerização:** [Docker](https://www.docker.com/) & [Docker Compose](https://docs.docker.com/compose/)
-- **Validação:** [Pydantic V2](https://docs.pydantic.dev/)
-- **Segurança:** Autenticação JWT, Sniper Queries Cross-Schema e Chaves de Idempotência (Escudos contra Retentativas de Rede)
-- **Pagamentos:** [Stripe Python SDK](https://stripe.com/docs/api)
-- **Front-End:** Landing Page Premium em Vanilla HTML/CSS/JS
+## Endpoints Públicos de Produção
 
-### ☁️ Arquitetura Cloud & Topologia
-O NexCore opera em uma arquitetura Serverless de alta disponibilidade na AWS, com o Cloudflare atuando na borda para cache e proteção contra DDoS.
+- **Swagger / OpenAPI:** https://nexcore-api.ccerks.com/docs
+- **Health Check:** https://nexcore-api.ccerks.com/health
+
+## Arquitetura Cloud (AWS `us-east-2`)
+
+- **Compute:** AWS ECS Fargate (`us-east-2`) executando uma Task Definition (`nexcore-saas-api-task`) com dois containers:
+  - `nexcore-api` (`essential: true`): servidor HTTP FastAPI / Uvicorn na porta `8000`, executando `alembic upgrade head` no boot.
+  - `nexcore-worker` (`essential: false`): container sidecar executando `python worker.py`, isolado para que oscilações no broker não derrubem a API.
+- **Borda & Segurança:** Cloudflare Proxy à frente de um AWS Application Load Balancer (ALB) com certificado SSL/TLS via AWS ACM. Segredos de produção são injetados em runtime via AWS SSM Parameter Store.
+- **Banco de Dados:** Neon Serverless PostgreSQL (conexão direta com SSL) utilizando isolamento físico por schema (`public` para tenants e usuários globais; `tenant_<slug>` por tenant), pooling SQLAlchemy 2.0 (`pool_pre_ping=True`, `pool_recycle=300`) e reset seguro de `search_path` com rollback defensivo.
+- **Cache, Rate Limiting & Idempotência:** Upstash Redis sobre TLS (`rediss://`) sustentando rate limiting (SlowAPI) e `IdempotentRoute` com escopo isolado por caller (hash SHA-256 do `sub` do JWT, token Bearer ou IP do cliente).
+- **Mensageria & Jobs em Background:** CloudAMQP (RabbitMQ gerenciado via `amqps://`) com duas filas duráveis consumidas pelo `nexcore-worker`:
+  - `nexcore_notifications`: alertas operacionais enviados para Discord Webhooks.
+  - `nexcore_tasks`: limpeza assíncrona de imagens órfãs no AWS S3.
+- **Storage:** AWS S3 (upload assíncrono via `aioboto3` com validação server-side por magic bytes para JPEG, PNG e WEBP; fallback em disco local para desenvolvimento).
+- **Billing:** Sessões Stripe Checkout e webhooks validados por assinatura HMAC (`checkout.session.completed`, `invoice.payment_succeeded`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`).
+- **CI/CD & Observabilidade:** GitHub Actions executando lint Flake8, suíte de 18 testes Pytest contra containers isolados de PostgreSQL/Redis, build/push para Amazon ECR e registro/deploy automatizado no ECS. Métricas expostas em `/metrics` para Prometheus/Grafana e logs enviados ao AWS CloudWatch Logs (`/ecs/nexcore-saas-api`, prefixos `api` e `worker`).
 
 ```mermaid
 flowchart TB
-    Client((Client App / Browser))
-    Cloudflare[Cloudflare DNS & WAF]
-    ALB[AWS Application Load Balancer]
-    
-    subgraph "AWS ECS Fargate Cluster (Serverless)"
-        API[FastAPI Container]
-        Worker[RabbitMQ Worker]
+    Client[Cliente / Browser]
+    Cloudflare[Cloudflare Proxy & DNS]
+    ALB[AWS ALB + ACM SSL/TLS]
+
+    subgraph ECS["AWS ECS Fargate (us-east-2) — nexcore-saas-api-task"]
+        API[nexcore-api<br/>FastAPI / Uvicorn :8000]
+        Worker[nexcore-worker<br/>python worker.py]
     end
-    
-    RDS[(PostgreSQL Multi-Tenant)]
-    ElastiCache[(Redis Cache & Idempotência)]
-    RabbitMQ[[RabbitMQ Message Broker]]
+
+    SSM[AWS SSM Parameter Store]
+    CW[AWS CloudWatch Logs]
+    Neon[(Neon Serverless PostgreSQL<br/>public + schemas tenant_slug)]
+    Upstash[(Upstash Redis TLS<br/>Rate Limit & Idempotência)]
+    CloudAMQP[[CloudAMQP / RabbitMQ TLS<br/>nexcore_notifications & nexcore_tasks]]
     S3[AWS S3 Bucket]
-    Stripe[Stripe Webhooks & API]
-    Discord[Discord BI Alerts]
-    
+    Stripe[Stripe API & Webhooks]
+    Discord[Discord Webhooks]
+
     Client -->|HTTPS| Cloudflare
-    Cloudflare -->|HTTPS / TLS 1.3| ALB
-    ALB -->|Port 8000| API
-    
-    API <-->|Queries Assíncronas| RDS
-    API <-->|Rate Limit & Lock Distribuído| ElastiCache
-    API -->|Publicar Eventos| RabbitMQ
-    
-    RabbitMQ -->|Consumir Eventos| Worker
-    API <-->|Pre-signed URLs / Uploads| S3
-    Worker -->|Cleanups Async / Thumbnails| S3
-    API <-->|Checkout / Sync| Stripe
-    Stripe -.->|Webhooks| API
-    Worker -->|BI Analytics| Discord
+    Cloudflare -->|HTTPS / TLS| ALB
+    ALB -->|HTTP :8000| API
+
+    SSM -.->|Segredos Runtime| API
+    SSM -.->|Segredos Runtime| Worker
+    API -.->|Prefixo: api| CW
+    Worker -.->|Prefixo: worker| CW
+
+    API <-->|SQLAlchemy Pool + SSL| Neon
+    API <-->|rediss://| Upstash
+    API -->|amqps:// Publica| CloudAMQP
+    API <-->|Upload Assíncrono| S3
+    API <-->|Checkout / Customers| Stripe
+    Stripe -.->|Webhooks HMAC| API
+
+    CloudAMQP -->|amqps:// Consome| Worker
+    Worker -->|Limpeza de Órfãs| S3
+    Worker -->|HTTPS POST| Discord
 ```
 
-### 🗄️ Relacionamento de Entidades do Banco (Isolamento Físico de Schemas)
-O NexCore utiliza uma rigorosa topologia de banco de dados multidimensional. Entidades globais residem no schema `public`, enquanto cada tenant recebe um schema isolado gerado dinamicamente (`tenant_<slug>`). Chaves estrangeiras cruzam essas fronteiras de forma segura.
+## Topologia de Banco de Dados
+
+Entidades globais (`tenants`, `users`) residem no schema `public`. Cada tenant provisionado recebe um schema dedicado (`tenant_<slug>`) contendo `products`, `product_images` e `audit_logs`.
 
 ```mermaid
 erDiagram
-    public_TENANTS ||--o{ public_USERS : "has"
-    public_TENANTS ||--o{ tenant_slug_PRODUCTS : "manages"
-    public_TENANTS ||--o{ tenant_slug_AUDIT_LOGS : "has records"
-    public_USERS ||--o{ tenant_slug_AUDIT_LOGS : "performs"
-    tenant_slug_PRODUCTS ||--o{ tenant_slug_PRODUCTS : "parent/child"
-    tenant_slug_PRODUCTS ||--o{ tenant_slug_PRODUCT_IMAGES : "gallery"
+    public_TENANTS ||--o{ public_USERS : "possui"
+    public_TENANTS ||--o{ tenant_slug_PRODUCTS : "gerencia"
+    public_TENANTS ||--o{ tenant_slug_AUDIT_LOGS : "registra"
+    public_USERS ||--o{ tenant_slug_AUDIT_LOGS : "executa"
+    tenant_slug_PRODUCTS ||--o{ tenant_slug_PRODUCTS : "pai/filho"
+    tenant_slug_PRODUCTS ||--o{ tenant_slug_PRODUCT_IMAGES : "galeria"
 
     public_TENANTS {
         uuid id PK
@@ -90,18 +95,18 @@ erDiagram
         string slug
         boolean is_active
         datetime created_at
-        string stripe_customer_id "Billing"
-        string stripe_subscription_id "Billing"
+        string stripe_customer_id
+        string stripe_subscription_id
     }
 
     public_USERS {
         uuid id PK
-        uuid tenant_id FK "Global Anchor"
-        string username "Unique Identity"
+        uuid tenant_id FK
+        string username
         string email
         string hashed_password
         string full_name
-        string role "RBAC"
+        string role
         boolean is_active
         datetime password_expires_at
         datetime created_at
@@ -112,32 +117,32 @@ erDiagram
 
     tenant_slug_PRODUCTS {
         uuid id PK
-        bigint friendly_id "Auto-increment Sequence"
-        uuid tenant_id FK "Cross-Schema Ref"
-        uuid parent_id FK "Variations"
+        bigint friendly_id
+        uuid tenant_id FK
+        uuid parent_id FK
         string name
         string description
-        string sku "Unique Store Identifier"
+        string sku
         string ean
-        boolean is_active "Business State"
+        boolean is_active
         boolean is_variation
         float price
         float promotional_price
         bigint stock
-        bigint reserved_stock "Anti-Overselling Guard"
+        bigint reserved_stock
         jsonb attributes
         datetime created_at
         datetime updated_at
         uuid last_updated_by FK
-        datetime deleted_at "Soft Delete (Infra State)"
+        datetime deleted_at
         uuid last_deleted_by FK
         bigint deactivation_count
     }
-    
+
     tenant_slug_PRODUCT_IMAGES {
         uuid id PK
         uuid product_id FK
-        string url "S3 Object Link"
+        string url
         string alt_text
         boolean is_main
         datetime created_at
@@ -145,170 +150,138 @@ erDiagram
 
     tenant_slug_AUDIT_LOGS {
         uuid id PK
-        uuid tenant_id FK "Cross-Schema Ref"
-        uuid user_id FK "Actor Ref"
-        string action "CREATE/UPDATE/DELETE"
+        uuid tenant_id FK
+        uuid user_id FK
+        string action
         string entity_name
         string entity_id
-        json changes "Snapshot"
+        json changes
         datetime created_at
     }
 ```
 
-## 🌟 Principais Funcionalidades
-- **Multi-tenancy Enterprise:** Isolamento físico de dados via schemas dinâmicos do PostgreSQL por tenant. Previne o vazamento de dados no nível do motor do banco de dados utilizando um roteador restrito de dependências `get_tenant_db`.
-- **Resiliência de Rede & Idempotência:** Middleware `IdempotentRoute` via Redis para armazenar em cache respostas HTTP exatas, garantindo que operações críticas POST/PATCH (ex. checkouts) nunca sejam executadas duas vezes durante falhas na rede ou repetições do frontend.
-- **Segurança de Borda & HTTPS:** Implantação de produção atrás de um AWS Application Load Balancer com criptografia estrita SSL/TLS e proxy Cloudflare.
-- **Observabilidade (APM):** Exposição de `/metrics` no Prometheus monitorando latência das requisições, códigos de status HTTP e distribuições de métodos em tempo real.
-- **Validação Cross-Schema:** Emprega "Sniper Queries" em SQL puro para validar estados globais (ex. Limites do Plano Gratuito) diretamente do schema `public` sem perder o contexto transacional do tenant.
-- **Impersonação de Superadmin:** Troca de contexto avançada (Injeção Efêmera de DNA) permitindo que superadmins globais operem dentro dos limites de tenants específicos com segurança.
-- **Continuous Deployment (CI/CD):** Workflow do GitHub Actions 100% automatizado focado no Amazon Elastic Container Registry (ECR) e AWS ECS Fargate para atualizações contínuas com zero downtime (rolling updates). Segredos são injetados em memória com segurança em tempo de execução via AWS SSM Parameter Store.
-- **Cloud Storage Assíncrono:** Integração AWS S3 totalmente desacoplada via Serviço Worker dedicado no ECS Fargate (CloudAMQP). Uploads em massa `Multipart Form-Data` são processados instantaneamente através de uma Estratégia de Storage flexível, enquanto a exclusão de assets no S3 roda em background sem bloqueio.
-- **Otimização de Consultas:** Implementação de `selectinload` do SQLAlchemy (Eager Loading) para eliminar gargalos de N+1 queries em relacionamentos 1:N aninhados.
-- **Gateway de Pagamento & Cobrança:** Integração do Stripe SDK para provisionamento de clientes usando Transações de Banco de Dados Atômicas, unida a um ouvinte de Webhook seguro.
-- **Ingestão de Alta Performance (Bulk Insert):** Processamento em lote atômico para catálogos, garantindo integridade no banco com rollbacks totais automáticos em caso de conflitos de SKUs.
-- **Arquitetura Orientada a Eventos & BI:** Processamento assíncrono totalmente desacoplado via CloudAMQP (RabbitMQ). Um Serviço Worker dedicado no ECS Fargate consome duas filas — `nexcore_notifications` (alertas BI no Discord) e `nexcore_tasks` (limpeza de S3). Eventos de Webhook da Stripe (checkout, pagamento, cancelamento) são processados em tempo real e atualizam o estado do tenant atomicamente.
-- **Catálogo Avançado:** Gestão de produtos complexos suportando variações hierárquicas de SKUs, atributos dinâmicos baseados em JSON, preços promocionais, proteções de estoque reservado, e IDs amigáveis autoincrementais usando sequências do PostgreSQL.
-- **Idempotent Soft-Delete & Rastreabilidade:** Mecanismo robusto de `PATCH /restore` aliado a trilhas de auditoria (audit logs) imutáveis salvas com segurança dentro da dimensão isolada do tenant.
-- **Backend-For-Frontend (BFF):** Endpoint de métricas de dashboard agregado projetado para reduzir o número de conexões partindo do frontend e otimizar os tempos de carregamento inicial.
-- **Performance & Segurança:** Rate limiting global usando o algoritmo *Sliding Window Counter* via Redis. Tratamento centralizado de exceções que envia rastros de erros (stack traces) em tempo real para o Discord.
+## Provisionamento Multi-Tenant
 
-## 🚀 Como Começar
+O endpoint `POST /api/v1/tenants/` (restrito a `superadmin`) cria o registro do tenant, o cliente na Stripe, o schema isolado no PostgreSQL (`tenant_<slug>`), o usuário administrador inicial (com senha temporária de 15 minutos), os registros de auditoria e o alerta operacional no Discord.
+
+O payload aceita opcionalmente `master_username` e `master_email`:
+
+```json
+{
+  "name": "Acme Corporation",
+  "slug": "acme-corp",
+  "master_username": "admin.acme",
+  "master_email": "admin@acme-corp.com"
+}
+```
+
+- **Credenciais customizadas:** Quando informados, ambos os campos são validados (regex de `slug`, padrão/tamanho do username e formato `EmailStr`) e verificados quanto à unicidade em `public.users` **antes** de criar o cliente na Stripe ou o schema no PostgreSQL, evitando recursos órfãos.
+- **Fallback automático:** Quando omitidos, o serviço gera `master_<hex-6>` e `master@<slug>.com`.
+
+## Funcionalidades Principais
+
+- **Isolamento por Schema:** Dependência `get_tenant_db` roteia sessões para `tenant_<slug>` e restaura `search_path` para `public` no `finally` (com rollback seguro em caso de transação abortada).
+- **Autenticação & RBAC:** JWT stateless com perfis `superadmin`, `admin` e `user`, autorização por tenant em `GET /api/v1/tenants/{tenant_id}` e impersonação auditada via header `x-tenant-id`.
+- **Catálogo & Resolução de Produtos:** CRUD, inserção em lote atômica com limite de Free Tier, soft delete com `PATCH /restore`, galeria 1:N com validação de magic bytes, eager loading via `selectinload` e busca por UUID, `friendly_id` sequencial ou SKU (`?resolve_by=auto|uuid|friendly_id|sku`).
+- **Resumo de Dashboard:** Contadores de catálogo, produtos adicionados recentemente (ordenados por `created_at`) e últimos eventos de auditoria em `/api/v1/dashboard/summary`.
+- **Resiliência de Rede:** Idempotência por caller no Redis (header `Idempotency-Key` em `POST`/`PATCH`/`DELETE`), rate limiting via SlowAPI e `pool_pre_ping`/`pool_recycle` para PostgreSQL serverless.
+
+## Desenvolvimento Local
 
 ### Pré-requisitos
-- Docker & Docker Compose instalados.
-- Conta no Stripe (Chaves em Test Mode).
-- Conta AWS (ECS Cluster, ALB, Repositório ECR, S3 Bucket & Chaves IAM).
 
-### Instalação (Desenvolvimento Local)
-O projeto está containerizado para facilitar a replicação. Qualquer desenvolvedor pode subir a arquitetura completa localmente:
+- Docker e Docker Compose (v2)
+- Opcional: Stripe CLI para encaminhamento local de webhooks
 
-1. Clone o repositório:
+### Instalação
+
+1. Clone o repositório e crie o arquivo de ambiente local:
    ```bash
    git clone https://github.com/ccerks/nexcore-saas-api.git
    cd nexcore-saas-api
-   ```
-2. Configure as variáveis de ambiente:
-   ```bash
    cp .env.example .env
    ```
-3. Inicie a infraestrutura:
+2. Suba a stack local (`api`, `worker`, `db`, `redis`, `rabbitmq`, `prometheus`, `grafana`):
    ```bash
-   docker-compose up --build -d
+   docker compose up --build -d
    ```
-4. Rode as migrações:
+3. Inicialize as tabelas base em `public` e aplique as migrations do Alembic:
    ```bash
-   docker-compose exec api alembic upgrade head
+   docker compose exec api python scripts/init_db.py
+   docker compose exec api alembic upgrade head
    ```
-5. Provisione o Administrador inicial:
+4. Crie o usuário Superadmin global:
    ```bash
-   docker-compose exec api python scripts/create_admin.py
+   docker compose run --rm api python scripts/create_superadmin.py
    ```
-6. Provisione o Superadmin Global:
+5. Opcionalmente, provisione um tenant e admin de exemplo via CLI:
    ```bash
-   docker-compose exec api python scripts/create_superadmin.py
+   docker compose exec api python scripts/create_admin.py
    ```
 
-A API estará disponível em `http://localhost:8000`
-Confira a documentação interativa em `http://localhost:8000/docs`
+A API fica disponível em `http://localhost:8000` e o Swagger em `http://localhost:8000/docs`.
 
-### 🧪 Rodando os Testes
-O projeto inclui um Ambiente de Testes dedicado com lógica de isolamento de banco de dados determinística para simular operações cross-schema no ambiente de produção.
+### Executando os Testes
+
+Rode a suíte de 18 testes Pytest contra os containers locais de PostgreSQL (`nexcore_test`) e Redis:
+
 ```bash
-docker compose exec api python -m pytest tests/
+docker compose exec api python -m pytest tests/ -v
 ```
 
-## 💳 Configuração do Stripe & Testes Locais
-Para lidar com eventos de cobrança em tempo real (Webhooks) no desenvolvimento:
+> Não execute `pytest` apontando para `DATABASE_URL` ou `REDIS_URL` de produção; as fixtures criam/removem o banco `nexcore_test` e limpam o Redis configurado entre os testes.
 
-1. **Configure as API Keys:** Adicione a sua `STRIPE_SECRET_KEY` e `STRIPE_WEBHOOK_SECRET` no arquivo `.env`.
-2. **Inicie o Túnel de Webhook:** Use o CLI do Stripe para encaminhar eventos:
-   ```bash
-   stripe listen --forward-to localhost:8000/api/v1/payments/webhook
-   ```
+### Testes Locais de Webhooks Stripe
 
-## 📡 Observabilidade & Monitoramento
-O sistema conta com um Tratador de Exceções Global e exposição de Métricas Prometheus aliado a um dashboard APM local do Grafana.
+```bash
+stripe listen --forward-to localhost:8000/api/v1/payments/webhook
+```
 
-- **Integração com Discord:** Qualquer erro `500` ou reinicialização do sistema aciona um alerta automático de webhook. A sanitização de payloads garante que os usuários finais vejam uma mensagem segura, enquanto os engenheiros recebem o rastro completo do erro.
-- **Prometheus APM & Grafana:** Métricas das requisições são expostas em `/metrics` para rastrear a saúde da API, latência, e distribuição de códigos de status em tempo real.
+### Observabilidade Local (Prometheus & Grafana)
 
-### Setup APM Local (Grafana)
-Para ver as métricas de forma visual:
-1. Suba os containers de observabilidade:
-   ```bash
-   docker-compose up -d prometheus grafana
-   ```
-2. Acesse o Grafana em `http://localhost:3000` (Login padrão: `admin` / `admin`).
-3. Adicione uma nova Data Source -> Prometheus -> Defina a URL como `http://prometheus:9090`.
-4. Importe um Dashboard -> Clique "Import" e use o ID `14691` (FastAPI Observability) ou crie painéis customizados para `http_request_duration_seconds` a fim de rastrear Requests por Segundo (RPS) e Latência em Tempo Real.
+- Endpoint de métricas Prometheus: `http://localhost:8000/metrics`
+- Prometheus UI: `http://localhost:9090`
+- Grafana UI: `http://localhost:3000` (credenciais padrão: `admin` / `admin`; configure o data source `http://prometheus:9090`).
 
-## 🛠️ Estrutura do Projeto
+## Deploy na AWS (Adaptando para Sua Conta)
+
+Se você fizer fork ou clonar este repositório para subir na sua própria conta AWS, ajuste os itens abaixo antes do push para `main`:
+
+1. **Task Definition (`infrastructure/ecs-task-definition.json`):** Substitua o AWS Account ID, a região (`us-east-2`), o `AWS_S3_BUCKET` e a `STRIPE_PUBLISHABLE_KEY` nas definições dos dois containers (`nexcore-api` e `nexcore-worker`), incluindo `executionRoleArn`, `image` do ECR, ARNs `valueFrom` do SSM e `awslogs-region`.
+2. **AWS SSM Parameter Store:** Crie os 9 parâmetros em `/nexcore/prod/`:
+   `database_url`, `redis_url`, `secret_key`, `stripe_secret_key`, `stripe_webhook_secret`, `discord_webhook_url`, `aws_access_key_id`, `aws_secret_access_key`, `rabbitmq_url`.
+   - Use uma URL de **Direct Connection** ou **Session Pooler** em `database_url` (Transaction Poolers como PgBouncer em modo transação não preservam `SET search_path` de sessão).
+   - Use URIs TLS limpas (`rediss://...` para `redis_url` e `amqps://...` para `rabbitmq_url`).
+3. **GitHub Actions (`.github/workflows/ci.yml`):** Configure os secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` e `AWS_REGION`, e alinhe os nomes do repositório ECR (`nexcore-api`), cluster ECS (`nexcore-saas-cluster`) e serviço ECS (`nexcore-api-service-prod`) aos recursos da sua conta.
+4. **Bootstrap de Banco Zerado:** Em um banco recém-criado, execute `python scripts/init_db.py` uma única vez para criar as tabelas base `tenants` e `users` em `public` antes do `alembic upgrade head`.
+
+## Estrutura do Projeto
+
 ```text
-  app/
-  ├── api/         # Route handlers (Endpoints)
-  ├── core/        # Configurações Globais (Segurança, Env, Métricas, Idempotência)
-  ├── db/          # Motor & Sessão do Banco
-  ├── models/      # Modelos de banco de dados do SQLAlchemy
-  ├── schemas/     # Contratos de dados Pydantic
-  ├── services/    # Lógica de negócio (Service layer)
-tests/             # Suite de testes automatizada (Pytest + Faker)
-scripts/           # Utilitários de setup inicial do sistema
-infrastructure/    # AWS ECS Fargate JSON Task Definitions
-.github/workflows/ # Pipelines de Deploy CI/CD
+app/
+├── api/             # Rotas FastAPI e dependências
+├── core/            # Configurações, segurança JWT, rate limiter, Redis e idempotência
+├── db/              # Engine SQLAlchemy, sessão e reset seguro de search_path
+├── models/          # Modelos ORM SQLAlchemy
+├── schemas/         # Contratos de entrada/saída Pydantic v2
+├── services/        # Regras de negócio (tenants, usuários, produtos, dashboard, Stripe, S3, MQ)
+└── main.py          # Entrypoint da aplicação FastAPI
+alembic/             # Configuração multi-tenant e migrations Alembic
+infrastructure/      # AWS ECS Fargate Task Definition (nexcore-api + nexcore-worker)
+prometheus/          # Configuração de scrape do Prometheus
+scripts/             # Utilitários CLI (init_db, create_superadmin, create_admin)
+tests/               # Suíte automatizada Pytest (18 testes)
+worker.py            # Consumidor RabbitMQ para alertas Discord e limpeza de órfãs no S3
+.github/workflows/   # Pipeline de CI/CD no GitHub Actions
 ```
 
-## 🗺️ Roadmap de Desenvolvimento
+## Histórico de Versões
 
-- [x] **Fase 1: Fundação**
-  - [x] Clean Architecture & Orquestração Docker
-  - [x] Integração PostgreSQL, Redis & RabbitMQ
-        
-- [x] **Fase 2: Identidade & Multi-Tenancy**
-  - [x] Modelos de Tenant e User com lógica de Isolamento Físico
-  - [x] Autenticação JWT & RBAC (Superadmin, Admin, User)
-        
-- [x] **Fase 3: E-commerce & Core de Pagamentos**
-  - [x] Modelos de Produto, SKUs consolidados & Integração Stripe
-  - [x] Funcionalidade de Bulk Insert (Horde Encounters)
-  - [x] Arquitetura de Imagens de Produto 1:N (Multipart & S3)
-  - [x] Restauração Soft-Delete Idempotente
-        
-- [x] **Fase 4: Core de Performance & Observabilidade**
-  - [x] Redis Rate Limiting & Tratador Global de Exceções
-  - [x] Suíte de Testes Automatizados (Pytest + Faker)
-        
-- [x] **Fase 5: Enterprise Architecture (v2.0.0)**
-  - [x] Isolamento físico de banco de dados (Dedicated Schemas)
-  - [x] Lógica de roteamento dinâmico no Alembic para multi-tenancy
-  - [x] Mensageria Assíncrona via RabbitMQ
-  - [x] Dashboard Analytics Backend for Frontend (BFF)
-  - [x] Alertas Business Intelligence (BI) no Discord Orientados a Eventos
+- **v3.2.0:** Campos opcionais `master_username`/`master_email` em `POST /api/v1/tenants/` com validação preventiva de unicidade; sidecar `nexcore-worker` na Task Definition ECS Fargate (`us-east-2`); hardening de RBAC em `GET /api/v1/tenants/{tenant_id}`, idempotência por caller, regex em `slug`, pooling serverless para Neon (`pool_pre_ping`/`pool_recycle`) e reset seguro de `search_path`; suíte expandida para 18 testes.
+- **v3.1.1:** Integração com CloudAMQP, ciclo de vida de billing via webhooks da Stripe e resolução flexível de produtos (`resolve_by`).
+- **v3.0.0:** Instrumentação Prometheus (`/metrics`) e middleware de idempotência via Redis.
+- **v2.0.0:** Isolamento físico por schema no PostgreSQL, roteamento dinâmico no Alembic, mensageria RabbitMQ e estratégia de storage S3.
 
-- [x] **Fase 6: Evolução Cloud-Native (v2.1.0)**
-  - [x] Offloading de Assets para AWS S3 (Strategy Pattern)
-  - [x] Pipeline de Continuous Deployment (CD) via GitHub Actions
-  - [x] Integração da pipeline com AWS Elastic Container Registry (ECR)
-  - [x] Escalabilidade de infraestrutura (AWS ECS Fargate Serverless)
-  
-- [x] **Fase 7: Segurança de Borda & Domínio (v2.1.1)**
-  - [x] Cloudflare DNS & Edge Caching
-  - [x] Application Load Balancer (ALB) & Integração de SSL Customizado
-  - [x] Showcase da Landing Page Premium
+---
 
-- [x] **Fase 8: Observabilidade & APM (v3.0.0)**
-  - [x] Exposição `/metrics` do Prometheus
-  - [x] Rastreamento de Latência, Status HTTP, e Volume de Requisições
-
-- [x] **Fase 9: Confiabilidade (Concluído)**
-  - [x] Chaves de Idempotência (Redis)
-  - [x] Caching Semântico de Respostas via Middleware
-
-- [x] **Fase 10: Mensageria Totalmente Cloud-Native (v3.1.0)**
-  - [x] Integração com CloudAMQP (RabbitMQ gerenciado)
-  - [x] URL dinâmica do broker via AWS SSM Parameter Store
-  - [x] Troca de ambiente cloud/local sem alteração de código
-  - [x] Serviço Worker dedicado no ECS Fargate (alertas BI no Discord & limpeza S3 assíncronos)
-  - [x] Ciclo de vida de billing em produção via Webhooks da Stripe (checkout, pagamento, cancelamento)
-
-**Desenvolvido por** [Caio Cerqueira](https://github.com/ccerks) 🚀
+Mantido por [Caio Cerqueira](https://github.com/ccerks).

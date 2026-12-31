@@ -1,7 +1,9 @@
+import logging
 import stripe
 from app.core.config import settings
 
-# Initialize the Stripe SDK with the secure environment key
+logger = logging.getLogger(__name__)
+
 stripe.api_key = settings.STRIPE_SECRET_KEY
 
 class StripeService:
@@ -23,7 +25,7 @@ class StripeService:
             return customer.id
             
         except stripe.error.StripeError as e:
-            # In a production environment, this should log to a monitoring service (e.g., Sentry)
+            logger.error("Stripe customer creation failed (tenant_id=%s): %s", tenant_id, e)
             raise ValueError(f"Stripe Integration Error: {str(e)}")
         
     @staticmethod
@@ -41,9 +43,10 @@ class StripeService:
                 mode='subscription',
                 success_url=success_url,
                 cancel_url=cancel_url,
-                client_reference_id=tenant_id, # Crucial: Maps the payment back to our Tenant
+                client_reference_id=tenant_id,
                 metadata={"tenant_id": tenant_id}
             )
             return session.url
-        except Exception as e:
+        except stripe.error.StripeError as e:
+            logger.error("Stripe checkout session creation failed (tenant_id=%s): %s", tenant_id, e)
             raise ValueError(f"Stripe Session Error: {str(e)}")

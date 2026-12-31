@@ -10,7 +10,6 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.engine.reflection import Inspector
 
 # revision identifiers, used by Alembic.
 revision: str = 'b79a69bc93e6'
@@ -21,10 +20,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     conn = op.get_bind()
-    inspector = Inspector.from_engine(conn)
+    inspector = sa.inspect(conn)
     
-    # Se a tabela users não existir, significa que o banco começou do zero e o create_all() já a criou 
-    # (ou vai criar), então não precisamos fazer nada para não quebrar.
+    # Skip if the users table has not been initialized yet (fresh database bootstrap).
     if not inspector.has_table('users', schema='public'):
         return
         

@@ -3,7 +3,6 @@ import os
 import uuid
 from sqlalchemy import text
 
-# PATH INJECTION: Must occur before any 'app' imports to resolve ModuleNotFoundError
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from app.db.session import SessionLocal
@@ -28,13 +27,10 @@ def provision_isolated_tenant() -> None:
         tenant_in = TenantCreate(name=store_name, slug=slug)
         
         result = TenantService.create(db, tenant_in=tenant_in)
-        
-        # Architectural UX Fix: Predictably derive and display the mandatory username
-        master_username = f"master_{result['slug'].replace('-', '_')}"
 
-        print("\n[+] Architecture Provisioned Successfully!")
+        print("\n[+] Tenant Provisioned Successfully!")
         print(f"    Tenant Schema   : tenant_{result['slug']}")
-        print(f"    Master Username : {master_username}")
+        print(f"    Master Username : {result['master_username']}")
         print(f"    Master Login    : {result['master_email']}")
         print(f"    Password        : {result['temporary_password']}")
         print(f"    Security Lock   : Expires in {result['expires_in']}\n")

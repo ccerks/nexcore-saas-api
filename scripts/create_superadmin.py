@@ -3,7 +3,6 @@ import os
 import getpass
 from sqlalchemy import text
 
-# PATH INJECTION: Must occur before any 'app' imports to resolve ModuleNotFoundError
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from app.db.session import SessionLocal
@@ -16,7 +15,7 @@ def provision_superadmin() -> None:
     Enforces the mandatory unique username requirement.
     """
     print("\n" + "="*45)
-    print(" 🛡️  NexCore Global Superadmin Bootstrap  🛡️")
+    print("  NexCore Global Superadmin Bootstrap")
     print("="*45 + "\n")
     
     username = input("Enter Unique Username: ").strip()
@@ -33,16 +32,16 @@ def provision_superadmin() -> None:
     try:
         db.execute(text('SET search_path TO "public"'))
 
-        if db.query(text("1")).from_statement(text("SELECT 1 FROM public.users WHERE username = :u")).params(u=username).scalar():
+        if UserService.get_by_username(db, username=username):
             print(f"\n[!] Error: The username '{username}' is already taken.")
             return
 
         existing_user = UserService.get_by_email(db, email=email)
         if existing_user:
-            print(f"\n[!] Error: The identity '{email}' already exists in the system.")
+            print(f"\n[!] Error: The email '{email}' already exists in the system.")
             return
 
-        print(f"\n[*] Provisioning global authority for: {username}...")
+        print(f"\n[*] Provisioning superadmin account for: {username}...")
 
         superadmin_in = UserCreate(
             tenant_id=None,

@@ -50,11 +50,18 @@ def get_all_tenants(
 @router.get("/{tenant_id}", response_model=TenantResponse)
 def get_tenant(
     tenant_id: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """
-    Retrieves a specific tenant by ID.
+    Retrieves a specific tenant by ID. Restricted to superadmins or members of the tenant.
     """
+    if current_user.role != "superadmin" and str(current_user.tenant_id) != tenant_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient privileges to access this tenant."
+        )
+
     tenant = TenantService.get(db, tenant_id=tenant_id)
     if not tenant:
         raise HTTPException(

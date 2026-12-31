@@ -7,7 +7,7 @@ from sqlalchemy import text
 from typing import Optional, Generator
 from uuid import UUID
 
-from app.db.session import get_db
+from app.db.session import get_db, reset_search_path
 from app.core.config import settings
 from app.services.user import UserService
 from app.models.user import User
@@ -16,6 +16,15 @@ from app.models.tenant import Tenant
 logger = logging.getLogger(__name__)
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
+
+
+def ensure_admin_privileges(user: User) -> None:
+    """Enforces admin or superadmin role requirements."""
+    if user.role not in ("admin", "superadmin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient privileges. Admin access required.",
+        )
 
 
 def get_current_user(
@@ -99,10 +108,8 @@ def get_tenant_db(
     current_user: User = Depends(get_current_user),
 ) -> Generator[Session, None, None]:
     """
-    Context-aware session router.
-
     Sets the PostgreSQL search_path to the tenant's dedicated schema before
-    yielding the session, and reverts it to 'public' in the finally block
+    yielding the session, and safely reverts it to 'public' in the finally block
     to prevent connection-pool poisoning across requests.
     """
     if not current_user.tenant_id:
@@ -124,4 +131,4 @@ def get_tenant_db(
     try:
         yield db
     finally:
-        db.execute(text('SET search_path TO "public"'))
+        reset_search_path(db)

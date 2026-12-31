@@ -1,6 +1,5 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
-from uuid import UUID
 
 from app.api.deps import get_current_user, get_tenant_db
 from app.models.user import User
@@ -18,10 +17,7 @@ def list_audit_logs(
     current_user: User = Depends(get_current_user)
 ):
     """
-    Retrieve audit logs for the authenticated tenant.
-    Ordered by most recent first.
-    Architectural Fix: Uses get_tenant_db to route the query to the tenant's
-    dedicated schema where the audit_logs table physically resides.
+    Retrieve audit logs for the authenticated tenant, ordered by most recent first.
     """
     return AuditService.get_paginated_logs(
         db=db,

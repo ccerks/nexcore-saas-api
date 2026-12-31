@@ -1,6 +1,5 @@
 import sys
 import os
-from sqlalchemy import text
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
@@ -10,7 +9,7 @@ from app.models.user import User
 
 def init_db():
     print("="*45)
-    print(" 🛠️  NexCore Local Database Initializer  🛠️")
+    print("  NexCore Local Database Initializer")
     print("="*45)
     print("\n[*] Creating Base Tables for Public Schema...")
     

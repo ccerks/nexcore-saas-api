@@ -9,7 +9,6 @@ from app.models.user import User
 from app.core.security import get_password_hash
 from app.db.session import Base
 from app.core.config import settings
-# Architectural Fix: DRY compliance via centralized test credentials
 from tests.conftest import TEST_ADMIN_PASSWORD
 
 fake = Faker()
@@ -74,11 +73,7 @@ def test_create_user_rate_limit(client, db):
     assert response.status_code == status.HTTP_429_TOO_MANY_REQUESTS
 
 def test_admin_cannot_create_superadmin_privilege_escalation(client, db):
-    """
-    Validates RBAC architectural shielding.
-    Ensures a standard tenant admin cannot escalate privileges by attempting
-    to provision a global superadmin account. Expects HTTP 403 Forbidden.
-    """
+    """Ensures a tenant admin cannot create a superadmin account (expects HTTP 403)."""
     headers = setup_admin_headers(client, db)
     
     malicious_payload = {

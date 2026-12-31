@@ -5,8 +5,7 @@ from uuid import UUID
 
 class ProductSummary(BaseModel):
     """
-    Lightweight DTO for public marketplace or dashboard aggregation screens.
-    Architectural Fix: Replaced Portuguese 'sku_pai' with unified clean English asset property.
+    Lightweight product summary for dashboard listings.
     """
     id: UUID
     name: str
@@ -27,8 +26,7 @@ class AuditLogSummary(BaseModel):
 
 class DashboardMetricsResponse(BaseModel):
     """
-    Aggregates all multi-tenant metrics into a single high-performance payload.
-    Implements the Backend-For-Frontend (BFF) structural design pattern.
+    Aggregated tenant catalog metrics and recent activity.
     """
     total_active_products: int
     total_deleted_products: int

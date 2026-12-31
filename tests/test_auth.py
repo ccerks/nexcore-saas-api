@@ -6,8 +6,7 @@ from sqlalchemy import text
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.core.security import get_password_hash
-from app.db.session import engine, Base
-# Architectural Fix: DRY compliance via centralized test credentials
+from app.db.session import Base
 from tests.conftest import TEST_ADMIN_PASSWORD
 
 fake = Faker()

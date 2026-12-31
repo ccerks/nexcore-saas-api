@@ -7,9 +7,6 @@ from app.db.session import Base
 
 class Tenant(Base):
     __tablename__ = "tenants"
-    
-    # Architectural Fix: Explicitly binds the model to the global 'public' schema.
-    # Prevents SQLAlchemy from creating shadow clones in dedicated tenant schemas.
     __table_args__ = {'schema': 'public'}
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

@@ -6,7 +6,6 @@ from sqlalchemy import text
 
 from app.models.tenant import Tenant
 from app.models.user import User
-from app.models.product import Product
 from app.core.security import get_password_hash
 from app.db.session import Base
 from tests.conftest import TEST_ADMIN_PASSWORD
@@ -90,8 +89,6 @@ def test_soft_delete_product_isolation(client, db):
     
     tenant_slug = db.execute(text("SELECT slug FROM public.tenants WHERE id = :tid"), {"tid": str(tenant_id)}).scalar()
     
-    # Architectural Fix: Re-introduced the mandatory 'tenant_' schema prefix 
-    # inside the double quotes to properly target the isolated dimension.
     result = db.execute(
         text(f'SELECT deleted_at FROM "tenant_{tenant_slug}".products WHERE id = :pid'), 
         {"pid": product_id}
@@ -101,10 +98,7 @@ def test_soft_delete_product_isolation(client, db):
     assert result[0] is not None
 
 def test_upload_product_images(client, db):
-    """
-    Validates multipart form-data handling and active storage strategy integration.
-    Includes cryptographic magic bytes validation to bypass anti-spoofing middleware.
-    """
+    """Validates multipart image upload and PNG magic-byte verification."""
     headers, tenant_id = get_authenticated_headers(client, db)
     payload = generate_dynamic_product_payload()
     
@@ -124,20 +118,14 @@ def test_upload_product_images(client, db):
     assert data["images"][0]["is_main"] is True
 
 def test_partial_update_product_preserves_state(client, db):
-    """
-    Validates orthogonal PATCH mutation semantics.
-    Ensures that omitting fields in the DTO does not result in NULL overwrites
-    for existing data, preserving the integrity of the database record.
-    """
+    """Ensures PATCH updates only provided fields without overwriting omitted ones."""
     headers, tenant_id = get_authenticated_headers(client, db)
     initial_payload = generate_dynamic_product_payload()
     
-    # 1. Provision the initial state
     create_resp = client.post("/api/v1/products/", json=initial_payload, headers=headers)
     product_id = create_resp.json()["id"]
     original_sku = create_resp.json()["sku"]
     
-    # 2. Execute partial mutation (Price and Stock only)
     mutation_payload = {
         "price": 99.99,
         "stock": 5000
@@ -147,11 +135,9 @@ def test_partial_update_product_preserves_state(client, db):
     assert patch_resp.status_code == status.HTTP_200_OK
     mutated_data = patch_resp.json()
     
-    # 3. Assertions: Validate targeted changes
     assert mutated_data["price"] == 99.99
     assert mutated_data["stock"] == 5000
     
-    # 4. Assertions: Validate preserved state (Amnesia Prevention)
     assert mutated_data["sku"] == original_sku
     assert mutated_data["name"] == initial_payload["name"]
     assert mutated_data["is_active"] is True
@@ -176,7 +162,7 @@ def get_regular_user_headers(client, db):
         username=fake.user_name(),
         email=fake.email(),
         hashed_password=get_password_hash(TEST_ADMIN_PASSWORD),
-        role="user", # Architectural Fix: Strictly standard role
+        role="user",
         is_active=True
     )
     db.add(user)
@@ -189,10 +175,7 @@ def get_regular_user_headers(client, db):
     return {"Authorization": f"Bearer {login_response.json()['access_token']}"}, tenant.id
 
 def test_regular_user_read_only_access(client, db):
-    """
-    Validates RBAC restrictions on orthogonal mutation endpoints.
-    Ensures standard users can GET but cannot POST or DELETE products.
-    """
+    """Ensures standard users can read products but cannot create or delete them."""
     admin_headers, tenant_id = get_authenticated_headers(client, db)
     user_headers, user_tenant_id = get_regular_user_headers(client, db)
     

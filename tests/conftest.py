@@ -21,14 +21,11 @@ TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engin
 
 @pytest.fixture(autouse=True)
 def reset_rate_limits():
-    """
-    Architectural Fix: Prevents Test Pollution (Rate Limiter Exhaustion).
-    Flushes the Redis cache before each test to guarantee deterministic HTTP responses.
-    """
+    """Flushes the Redis cache before each test for deterministic rate-limit state."""
     try:
         r = redis.from_url(settings.REDIS_URL)
         r.flushdb()
-    except Exception:
+    except redis.RedisError:
         pass
     yield
 

@@ -31,7 +31,7 @@ jobs:
 
     - name: Build and Run Infrastructure
       run: |
-        # Architectural Fix: Filter out REDIS_URL to prevent empty string interpolation causing silent test pollution
+        # Filter out local defaults before injecting isolated CI runner credentials
         grep -v "^DATABASE_URL=" .env.example | grep -v "^SECRET_KEY=" | grep -v "^POSTGRES_" | grep -v "^ALGORITHM=" | grep -v "^REDIS_URL=" > .env
 
         # Inject Mandatory PostgreSQL boot credentials for isolated runner
@@ -104,9 +104,8 @@ jobs:
         aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         aws-region: ${{ secrets.AWS_REGION }}
 
-    # [FIX] Registra a nova revisão do task definition a partir do JSON do repositório
-    # Isso garante que novos secrets/env vars definidos no ecs-task-definition.json
-    # sejam aplicados a cada deploy — antes só forçava redeploy com a revisão antiga.
+    # Register a new task definition revision from the repository JSON so updated
+    # environment variables, secrets, and sidecars are applied on every deploy.
     - name: Register new ECS Task Definition
       id: register-task-def
       run: |

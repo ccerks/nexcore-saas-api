@@ -1,24 +1,25 @@
-import secrets
-import string
+import logging
 import math
 from datetime import datetime, timezone, timedelta
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 import uuid
 
+from app.core.security import generate_temporary_password
 from app.models.tenant import Tenant
 from app.models.product import Product
 from app.models.audit import AuditLog
 from app.models.product_image import ProductImage
 from app.schemas.tenant import TenantCreate
 from app.services.stripe_service import StripeService
-from app.db.session import engine, Base
+from app.db.session import engine, Base, reset_search_path
 
-# Internal service bindings for unified provisioning
 from app.services.user import UserService
 from app.schemas.user import UserCreate
 from app.services.audit import AuditService
 from app.services.discord import DiscordService
+
+logger = logging.getLogger(__name__)
 
 class TenantService:
     """
@@ -79,11 +80,7 @@ class TenantService:
     def activate_subscription(db: Session, tenant_id: str, stripe_subscription_id: str) -> Tenant | None:
         """
         Called when Stripe fires 'checkout.session.completed'.
-
-        Architectural justification: We use client_reference_id (set to our internal
-        tenant_id during checkout creation) to link the completed payment back to the
-        correct Tenant record. This avoids an extra round-trip to Stripe's API and
-        guarantees idempotency — if the webhook fires twice, the update is a no-op.
+        Links the completed subscription to the tenant using client_reference_id.
         """
         db.execute(text('SET search_path TO "public"'))
         tenant = db.query(Tenant).filter(Tenant.id == tenant_id).first()
@@ -167,38 +164,28 @@ class TenantService:
         db.flush() 
 
         try:
-            # 1. Billing integration
             billing_email = f"billing@{db_tenant.slug}.com"
-            stripe_id = StripeService.create_customer(email=billing_email, name=db_tenant.name, tenant_id=str(db_tenant.id))
+            stripe_id = StripeService.create_customer(
+                email=billing_email, name=db_tenant.name, tenant_id=str(db_tenant.id)
+            )
             db_tenant.stripe_customer_id = stripe_id
             db.commit()
             db.refresh(db_tenant)
             
-            # 2. Schema Provisioning & DDL
             schema_name = f"tenant_{db_tenant.slug}"
             db.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema_name}"'))
             db.commit()
             
             with engine.connect().execution_options(schema_translate_map={None: schema_name}) as conn:
-                # Architectural Fix: Explicitly included ProductImage in the dynamic table creation whitelist
                 Base.metadata.create_all(
                     conn, 
                     tables=[Product.__table__, ProductImage.__table__, AuditLog.__table__]
                 )
                 conn.commit()
                 
-            # 3. Cryptographic Password Generation
-            alphabet = string.ascii_letters + string.digits + "!@#$%*"
-            while True:
-                temp_pwd = ''.join(secrets.choice(alphabet) for _ in range(12))
-                if (any(c.islower() for c in temp_pwd) and any(c.isupper() for c in temp_pwd) and 
-                    sum(c.isdigit() for c in temp_pwd) >= 1 and any(c in "!@#$%*" for c in temp_pwd)):
-                    break
+            temp_pwd = generate_temporary_password()
 
-            # 4. Master User with 15-Minute TTL
             master_email = f"master@{db_tenant.slug}.com"
-            
-            # Architectural KISS Principle: Generate random hash suffix for unique username allocation
             random_suffix = uuid.uuid4().hex[:6]
             master_username = f"master_{random_suffix}"
             
@@ -214,17 +201,27 @@ class TenantService:
             master_user.password_expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
             db.commit()
 
-            # 5. Schema Alignment & Initial Audit Log Injection
-            db.execute(text(f'SET search_path TO "{schema_name}"'))
-            AuditService.log_action(db=db, tenant_id=db_tenant.id, user_id=None, action="PROVISION_TENANT", entity_name="Tenant", entity_id=str(db_tenant.id), changes={"name": db_tenant.name, "slug": db_tenant.slug})
-            AuditService.log_action(db=db, tenant_id=db_tenant.id, user_id=None, action="PROVISION_MASTER_USER", entity_name="User", entity_id=master_email, changes={"email": master_email, "role": "admin"})
-            db.commit()
+            try:
+                db.execute(text(f'SET search_path TO "{schema_name}"'))
+                AuditService.log_action(
+                    db=db, tenant_id=db_tenant.id, user_id=None, action="PROVISION_TENANT",
+                    entity_name="Tenant", entity_id=str(db_tenant.id),
+                    changes={"name": db_tenant.name, "slug": db_tenant.slug}
+                )
+                AuditService.log_action(
+                    db=db, tenant_id=db_tenant.id, user_id=None, action="PROVISION_MASTER_USER",
+                    entity_name="User", entity_id=master_email,
+                    changes={"email": master_email, "role": "admin"}
+                )
+                db.commit()
+            finally:
+                reset_search_path(db)
             
             DiscordService.send_alert(
-                f"✅ **New Architecture Provisioned**\n"
-                f"**Tenant:** {db_tenant.name}\n"
-                f"**Slug:** {db_tenant.slug}\n"
-                f"**Master Identity:** master@{db_tenant.slug}.com"
+                f"[TENANT PROVISIONED]\n"
+                f"Tenant: {db_tenant.name}\n"
+                f"Slug: {db_tenant.slug}\n"
+                f"Master Email: master@{db_tenant.slug}.com"
             )
 
             return {
@@ -234,6 +231,7 @@ class TenantService:
                 "stripe_customer_id": db_tenant.stripe_customer_id,
                 "is_active": db_tenant.is_active,
                 "created_at": db_tenant.created_at,
+                "master_username": master_username,
                 "master_email": master_email,
                 "master_user_id": master_user.id,
                 "temporary_password": temp_pwd,
@@ -241,5 +239,7 @@ class TenantService:
             }
             
         except Exception as e:
+            logger.exception("Failed to provision tenant %s", tenant_in.slug)
             db.rollback()
-            raise ValueError(f"Failed to provision Tenant architecture: {str(e)}")
+            reset_search_path(db)
+            raise ValueError(f"Failed to provision tenant: {str(e)}")

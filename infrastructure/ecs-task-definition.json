@@ -95,6 +95,91 @@
           "awslogs-stream-prefix": "api"
         }
       }
+    },
+    {
+      "name": "nexcore-worker",
+      "image": "410768350691.dkr.ecr.us-east-2.amazonaws.com/nexcore-api:latest",
+      "essential": false,
+      "command": [
+        "python",
+        "worker.py"
+      ],
+      "environment": [
+        {
+          "name": "ENVIRONMENT",
+          "value": "production"
+        },
+        {
+          "name": "ALGORITHM",
+          "value": "HS256"
+        },
+        {
+          "name": "ACCESS_TOKEN_EXPIRE_MINUTES",
+          "value": "60"
+        },
+        {
+          "name": "STORAGE_TYPE",
+          "value": "s3"
+        },
+        {
+          "name": "AWS_REGION",
+          "value": "us-east-2"
+        },
+        {
+          "name": "AWS_S3_BUCKET",
+          "value": "nexcore-saas-media-ccerks-v2"
+        },
+        {
+          "name": "STRIPE_PUBLISHABLE_KEY",
+          "value": "pk_test_51TLb3cGodd3xEOWprQ8YI27V5Bn8mP613aEwZkzbjy94ZfA4AqYoN7dlDIIS7aLUKVnxZVqoWdczxn9hvxxAdjx700VHiBvFbi"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "DATABASE_URL",
+          "valueFrom": "arn:aws:ssm:us-east-2:410768350691:parameter/nexcore/prod/database_url"
+        },
+        {
+          "name": "REDIS_URL",
+          "valueFrom": "arn:aws:ssm:us-east-2:410768350691:parameter/nexcore/prod/redis_url"
+        },
+        {
+          "name": "SECRET_KEY",
+          "valueFrom": "arn:aws:ssm:us-east-2:410768350691:parameter/nexcore/prod/secret_key"
+        },
+        {
+          "name": "STRIPE_SECRET_KEY",
+          "valueFrom": "arn:aws:ssm:us-east-2:410768350691:parameter/nexcore/prod/stripe_secret_key"
+        },
+        {
+          "name": "STRIPE_WEBHOOK_SECRET",
+          "valueFrom": "arn:aws:ssm:us-east-2:410768350691:parameter/nexcore/prod/stripe_webhook_secret"
+        },
+        {
+          "name": "DISCORD_WEBHOOK_URL",
+          "valueFrom": "arn:aws:ssm:us-east-2:410768350691:parameter/nexcore/prod/discord_webhook_url"
+        },
+        {
+          "name": "AWS_ACCESS_KEY_ID",
+          "valueFrom": "arn:aws:ssm:us-east-2:410768350691:parameter/nexcore/prod/aws_access_key_id"
+        },
+        {
+          "name": "AWS_SECRET_ACCESS_KEY",
+          "valueFrom": "arn:aws:ssm:us-east-2:410768350691:parameter/nexcore/prod/aws_secret_access_key"
+        },
+        {
+          "name": "RABBITMQ_URL",
+          "valueFrom": "arn:aws:ssm:us-east-2:410768350691:parameter/nexcore/prod/rabbitmq_url"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/nexcore-saas-api",
+          "awslogs-region": "us-east-2",
+          "awslogs-stream-prefix": "worker"
+        }
+      }
     }
   ]
 }

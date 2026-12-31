@@ -6,7 +6,7 @@ import stripe
 from sqlalchemy import text
 
 from app.models.tenant import Tenant
-from app.db.session import engine, Base
+from app.db.session import Base
 
 fake = Faker()
 

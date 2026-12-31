@@ -7,7 +7,6 @@ Create Date: 2026-05-18 09:27:07.032239
 """
 from typing import Sequence, Union
 
-from sqlalchemy.engine.reflection import Inspector
 import sqlalchemy as sa
 from alembic import op
 
@@ -27,7 +26,7 @@ def upgrade() -> None:
     fully idempotent and safe to run even if alembic_version was lost/reset.
     """
     conn = op.get_bind()
-    inspector = Inspector.from_engine(conn)
+    inspector = sa.inspect(conn)
 
     if 'products' not in inspector.get_table_names():
         return
@@ -44,7 +43,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Reverts schema updates defensively."""
     conn = op.get_bind()
-    inspector = Inspector.from_engine(conn)
+    inspector = sa.inspect(conn)
 
     if 'products' not in inspector.get_table_names():
         return

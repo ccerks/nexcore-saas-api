@@ -4,7 +4,7 @@ from uuid import UUID
 from datetime import datetime
 
 class ProductImageResponse(BaseModel):
-    """Architectural Fix: Dedicated DTO for the 1:N image relationship."""
+    """Metadata for a product image asset."""
     id: UUID
     url: str = Field(..., description="Absolute URL to the S3 bucket object.")
     alt_text: Optional[str] = Field(None, description="SEO-friendly alternative text.")
@@ -14,8 +14,8 @@ class ProductImageResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 class UserNestedResponse(BaseModel):
-    """Architectural Pattern: Nested DTO to safely expose user metrics without leaking PII."""
-    id: UUID = Field(..., description="Unique Actor ID.")
+    """Minimal user summary embedded in audit metadata."""
+    id: UUID = Field(..., description="Unique actor ID.")
     username: str = Field(..., description="Actor username.")
     
     model_config = ConfigDict(
@@ -23,7 +23,7 @@ class UserNestedResponse(BaseModel):
         json_schema_extra={
             "example": {
                 "id": "11111111-2222-3333-4444-555555555555",
-                "username": "admin_caio"
+                "username": "store_admin"
             }
         }
     )
@@ -86,13 +86,12 @@ class ProductUpdate(BaseModel):
 
 class ProductResponse(ProductBase):
     """
-    Complete serialization schema exposing orthogonal states and relational tracking.
+    Serialized product representation including inventory, audit timestamps, and media.
     """
     id: UUID
-    friendly_id: int = Field(..., description="Regional Pokédex ID (Auto-incremented integer).")
+    friendly_id: int = Field(..., description="Sequential numeric product identifier.")
     tenant_id: UUID
     
-    # Orthogonal Business State
     is_active: bool = Field(..., description="True if the product is active and visible.")
     reserved_stock: int = Field(..., description="Stock locked by pending checkout sessions.")
     
@@ -105,9 +104,8 @@ class ProductResponse(ProductBase):
     # Relational Audit Entities
     last_deleted_by: Optional[UUID] = Field(None, description="ID of the user who deleted the product.")
     updated_by_user: Optional[UserNestedResponse] = Field(None, description="Nested payload of the last modifier.")
-    deleted_by_user: Optional[UserNestedResponse] = Field(None, description="Nested payload of the user who deleted it.")
+    deleted_by_user: Optional[UserNestedResponse] = Field(None, description="User who soft-deleted the product.")
     
-    # 1:N Image Collection
-    images: List[ProductImageResponse] = Field(default_factory=list, description="Collection of associated product media.")
+    images: List[ProductImageResponse] = Field(default_factory=list, description="Associated product media.")
 
     model_config = ConfigDict(from_attributes=True)

@@ -1,6 +1,6 @@
 import math
 from sqlalchemy.orm import Session
-from typing import Any, Dict, List
+from typing import Any, Dict
 from uuid import UUID
 
 from app.models.audit import AuditLog
@@ -32,7 +32,6 @@ class AuditService:
         )
         
         db.add(audit_entry)
-        # Note: The commit is handled by the caller to ensure this log entry is part of the same transaction.
 
     @staticmethod
     def get_paginated_logs(

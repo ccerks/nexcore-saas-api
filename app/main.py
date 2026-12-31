@@ -1,5 +1,5 @@
+import logging
 import os
-import traceback
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
@@ -7,35 +7,32 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from prometheus_fastapi_instrumentator import Instrumentator
 
-from app.core.config import settings
 from app.core.limiter import limiter
 from app.api import tenant, user, auth, product, payment, audit, dashboard
 from app.services.discord import DiscordService
 
-os.makedirs("uploads/products", exist_ok=True)
+logger = logging.getLogger(__name__)
 
 api_description = """
-**NexCore SaaS API** is a high-performance Multi-Tenant Backend architecture designed for absolute data isolation and scalability. 🚀
+Multi-tenant SaaS backend built with FastAPI and PostgreSQL schema-per-tenant isolation.
 
-### 🌟 Core Features
-* **Physical Isolation (Dedicated Schemas):** Each tenant owns a secure, dedicated data dimension.
-* **Stateless Security:** JWT authentication and Role-Based Access Control (RBAC).
-* **Universal Resolver Pattern:** Dynamic API endpoints supporting seamless lookup by UUID, numerical Friendly ID, or generic SKU via URL strategy configuration (`?resolve_by=`).
-* **High Performance:** Real-time database aggregations (BFF Dashboard).
-* **Financial Integration:** Atomic and secure Stripe webhooks.
-* **Observability:** Native Prometheus APM metrics tracking.
-
-*Engineered with excellence for the Enterprise market.*
+### Core Capabilities
+* **Schema Isolation:** Dedicated PostgreSQL schema per tenant with global identity and billing tables in `public`.
+* **Authentication & RBAC:** Stateless JWT auth with role-based access control (`superadmin`, `admin`, `user`).
+* **Product Resolution:** Flexible lookup by UUID, sequential numeric ID, or SKU (`?resolve_by=`).
+* **Aggregated Metrics:** Tenant-scoped dashboard summaries computed directly in PostgreSQL.
+* **Billing Lifecycle:** Idempotent Stripe checkout and HMAC-verified webhook processing.
+* **Observability:** Prometheus metrics exposed at `/metrics`.
 """
 
 tags_metadata = [
-    {"name": "Authentication", "description": "JWT Token generation and validation."},
-    {"name": "Tenants", "description": "Global tenant management and billing compliance."},
-    {"name": "Users", "description": "Isolated user management within a specific tenant's ecosystem."},
-    {"name": "Products", "description": "Catalog management with dimensional isolation and Universal Resolution logic."},
-    {"name": "Dashboard", "description": "Heavy mathematical aggregations executed directly on the PostgreSQL engine."},
-    {"name": "Payments & Webhooks", "description": "Secure Stripe integration for subscription management."},
-    {"name": "Audit & Logs", "description": "Immutable traceability of all critical system actions."},
+    {"name": "Authentication", "description": "JWT authentication and token issuance."},
+    {"name": "Tenants", "description": "Tenant provisioning, lifecycle, and billing status."},
+    {"name": "Users", "description": "Tenant-scoped user management and role administration."},
+    {"name": "Products", "description": "Catalog CRUD, bulk creation, media management, and soft delete."},
+    {"name": "Dashboard", "description": "Aggregated tenant metrics and recent activity."},
+    {"name": "Payments & Webhooks", "description": "Stripe Checkout sessions and billing webhooks."},
+    {"name": "Audit & Logs", "description": "Tenant audit trail queries."},
 ]
 
 app = FastAPI(
@@ -56,8 +53,9 @@ app = FastAPI(
 # Initialize Prometheus Instrumentator
 Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
 
-# Mount the static directory to serve product images publicly.
-app.mount("/static", StaticFiles(directory="uploads"), name="static")
+if os.getenv("STORAGE_TYPE", "local").lower() == "local":
+    os.makedirs("uploads/products", exist_ok=True)
+    app.mount("/static", StaticFiles(directory="uploads"), name="static")
 
 # Register SlowAPI rate-limit middleware.
 app.state.limiter = limiter
@@ -76,8 +74,7 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
     )
     DiscordService.send_alert(safe_summary)
 
-    import logging
-    logging.getLogger(__name__).error(
+    logger.error(
         "Unhandled exception on %s %s",
         request.method,
         request.url.path,

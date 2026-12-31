@@ -1,11 +1,21 @@
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker, declarative_base
 from sqlalchemy.orm import Session
+import logging
 import os
 
-SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL")
+from app.core.config import settings
 
-engine = create_engine(SQLALCHEMY_DATABASE_URL)
+logger = logging.getLogger(__name__)
+
+SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL") or settings.DATABASE_URL
+
+engine = create_engine(
+    SQLALCHEMY_DATABASE_URL,
+    pool_pre_ping=True,
+    pool_recycle=300,
+)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
@@ -23,10 +33,21 @@ def get_db():
     finally:
         db.close()
 
-def set_tenant_schema(db: Session, tenant_slug: str) -> None:
+def reset_search_path(db: Session) -> None:
     """
-    Dynamically switches the PostgreSQL search_path to the tenant's dedicated schema.
-    Falls back to 'public' for shared tables (like Users).
+    Safely resets the PostgreSQL search_path to 'public'.
+
+    Rolls back first if the session is in an inactive or aborted transaction
+    state to prevent InFailedSqlTransaction or PendingRollbackError from
+    masking route exceptions or poisoning the connection pool.
     """
-    schema_name = f"tenant_{tenant_slug}"
-    db.execute(text(f'SET search_path TO "{schema_name}", "public"'))
+    try:
+        if not db.is_active:
+            db.rollback()
+        db.execute(text('SET search_path TO "public"'))
+    except SQLAlchemyError:
+        try:
+            db.rollback()
+            db.execute(text('SET search_path TO "public"'))
+        except SQLAlchemyError:
+            logger.exception("Failed to reset PostgreSQL search_path to public.")

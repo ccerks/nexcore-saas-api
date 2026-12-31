@@ -14,7 +14,7 @@ def validate_strong_password(v: str) -> str:
 
 class UserCreate(BaseModel):
     tenant_id: Optional[UUID] = Field(None, description="Bound tenant ID.")
-    username: str = Field(..., description="Unique alphanumeric identifier (no spaces).", examples=["ashketchum"])
+    username: str = Field(..., description="Unique alphanumeric identifier (no spaces).", examples=["jdoe"])
     email: str = Field(..., examples=["employee@acme-corp.com"])
     password: str = Field(..., description="Must contain 8+ chars, 1 digit, 1 uppercase/symbol.")
     full_name: Optional[str] = Field(None, examples=["John Doe"])

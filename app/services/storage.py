@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+import io
 import os
 import logging
 import aiofiles
@@ -9,15 +10,6 @@ from botocore.exceptions import ClientError
 
 logger = logging.getLogger(__name__)
 
-# Magic bytes signatures for server-side file type validation.
-# Prevents content-type spoofing attacks where a malicious file
-# declares itself as image/png but carries executable content.
-_MAGIC_SIGNATURES: dict[bytes, str] = {
-    b"\xff\xd8\xff": "jpg",
-    b"\x89PNG\r\n\x1a\n": "png",
-    b"RIFF": "webp",  # RIFF....WEBP — checked with additional offset below
-}
-_ALLOWED_EXTENSIONS: frozenset[str] = frozenset({"jpg", "jpeg", "png", "webp"})
 _ALLOWED_CONTENT_TYPES: frozenset[str] = frozenset({"image/jpeg", "image/png", "image/webp"})
 _MAGIC_BYTES_READ_SIZE = 12
 
@@ -61,10 +53,7 @@ def _get_safe_extension(file_header: bytes, declared_content_type: str) -> str:
 
 
 class StorageProvider(ABC):
-    """
-    Abstract interface for file storage backends.
-    Enables swapping between Local and AWS S3 without modifying business logic (OCP).
-    """
+    """Abstract interface for file storage backends (local filesystem or AWS S3)."""
 
     @abstractmethod
     async def save_product_image(
@@ -131,7 +120,6 @@ class S3StorageProvider(StorageProvider):
         s3_key = f"tenants/{tenant_id}/products/{product_id}/{secure_filename}"
 
         try:
-            import io
             async with self.session.client("s3") as s3_client:
                 await s3_client.upload_fileobj(
                     io.BytesIO(content),
@@ -148,8 +136,6 @@ class S3StorageProvider(StorageProvider):
             )
 
 
-# Active Storage Strategy — resolved once at startup from the environment variable.
-# Follows the Open/Closed Principle: extend by adding a new provider class, not by modifying this file.
 _STORAGE_TYPE = os.getenv("STORAGE_TYPE", "local").lower()
 
 if _STORAGE_TYPE == "s3":

@@ -1,46 +1,43 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status, File, UploadFile, Response, Request
 from sqlalchemy.orm import Session
-from sqlalchemy import text
 from uuid import UUID
 from typing import List
 from app.core.idempotency import IdempotentRoute
 
-from app.api.deps import get_current_user, get_tenant_db
+from app.api.deps import ensure_admin_privileges, get_current_user, get_tenant_db
 from app.models.user import User
-from app.models.product import Product
 from app.schemas.product import ProductCreate, ProductResponse, ProductUpdate
 from app.schemas.pagination import PaginatedResponse
 from app.services.product import ProductService
 from app.services.storage import StorageService
 from app.services.audit import AuditService
-from app.core.limiter import limiter
+from app.core.limiter import limiter, user_token_key
+
+FREE_TIER_PRODUCT_LIMIT = 5
 
 router = APIRouter(route_class=IdempotentRoute)
 
-def user_token_key(request: Request) -> str:
-    """Extracts the client IP or Authorization header to be used as a rate-limiting key."""
-    fallback_ip = request.client.host if request.client else "127.0.0.1"
-    return request.headers.get("Authorization", fallback_ip)
-
 def ensure_tenant_context(user: User):
-    """
-    Architectural Shield: Prevents global Superadmins from executing tenant-bound queries without Impersonation.
-    """
+    """Prevents global superadmins from running tenant-bound queries without impersonation."""
     if not user.tenant_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Tenant context required. Superadmins must provide x-tenant-id header."
         )
 
-def ensure_admin_privileges(user: User):
-    """
-    Architectural Shield: Enforces strict Role-Based Access Control (RBAC) constraints for orthogonal mutations.
-    """
-    if user.role not in ["admin", "superadmin"]:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Insufficient privileges. Admin access required."
-        )
+def _enforce_free_tier_limit(db: Session, tenant_id: UUID, incoming_count: int = 1) -> None:
+    if not ProductService.is_free_tier(db, tenant_id):
+        return
+    active_count = ProductService.count_active_products(db, tenant_id)
+    if active_count + incoming_count > FREE_TIER_PRODUCT_LIMIT:
+        if incoming_count == 1:
+            detail = "Product limit reached for Free Tier. Please upgrade to the Pro plan (US$ 99/month)."
+        else:
+            detail = (
+                f"Bulk insert rejected. This batch would exceed your Free Tier limit "
+                f"of {FREE_TIER_PRODUCT_LIMIT} products."
+            )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
 
 @router.post("/", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
 @limiter.limit("60/minute", key_func=user_token_key)
@@ -56,26 +53,7 @@ def create_product(
     """
     ensure_tenant_context(current_user)
     ensure_admin_privileges(current_user)
-
-    tenant_record = db.execute(
-        text("SELECT stripe_subscription_id FROM public.tenants WHERE id = :tid"),
-        {"tid": str(current_user.tenant_id)}
-    ).fetchone()
-    
-    is_free_tier = tenant_record is None or tenant_record[0] is None
-    
-    active_products_count = db.query(Product).filter(
-        Product.tenant_id == current_user.tenant_id,
-        Product.deleted_at == None
-    ).count()
-
-    free_limit = 5
-
-    if is_free_tier and active_products_count >= free_limit:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Product limit reached for Free Tier. Please upgrade to the Pro plan (US$ 99/month)."
-        )
+    _enforce_free_tier_limit(db, current_user.tenant_id, incoming_count=1)
 
     product = ProductService.create(
         db=db, 
@@ -106,26 +84,7 @@ def bulk_create_products(
     """
     ensure_tenant_context(current_user)
     ensure_admin_privileges(current_user)
-
-    tenant_record = db.execute(
-        text("SELECT stripe_subscription_id FROM public.tenants WHERE id = :tid"),
-        {"tid": str(current_user.tenant_id)}
-    ).fetchone()
-    
-    is_free_tier = tenant_record is None or tenant_record[0] is None
-    
-    active_products_count = db.query(Product).filter(
-        Product.tenant_id == current_user.tenant_id,
-        Product.deleted_at == None
-    ).count()
-
-    free_limit = 5
-
-    if is_free_tier and (active_products_count + len(products_in)) > free_limit:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Bulk insert rejected. This batch would exceed your Free Tier limit of {free_limit} products."
-        )
+    _enforce_free_tier_limit(db, current_user.tenant_id, incoming_count=len(products_in))
 
     created_products = ProductService.bulk_create(
         db=db,
@@ -137,7 +96,7 @@ def bulk_create_products(
     if not created_products:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Bulk insertion failed. One or more products caused a SKU conflict. The entire batch was rolled back."
+            detail="Bulk insertion failed due to a SKU conflict. The entire batch was rolled back."
         )
 
     return created_products
@@ -157,7 +116,6 @@ def list_products(
     Dynamically filters by tenant boundary and supports multi-field wildcard searching.
     """
     ensure_tenant_context(current_user)
-    # Architectural Bypass: Standard 'user' roles are permitted to perform GET operations
     return ProductService.get_paginated_products(
         db=db,
         tenant_id=current_user.tenant_id,
@@ -250,7 +208,10 @@ async def upload_product_images(
     db.commit()
     db.refresh(target_product)
 
-    AuditService.log_action(db, current_user.tenant_id, current_user.id, "UPLOAD_IMAGES", "Product", str(target_product.id), {"file_count": len(files)})
+    AuditService.log_action(
+        db, current_user.tenant_id, current_user.id,
+        "UPLOAD_IMAGES", "Product", str(target_product.id), {"file_count": len(files)}
+    )
     db.commit()
     return target_product
 
@@ -278,7 +239,10 @@ def set_main_product_image(
     if not success:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product or Image not found.")
         
-    AuditService.log_action(db, current_user.tenant_id, current_user.id, "SET_MAIN_IMAGE", "Product", str(target_product.id), {"image_id": str(image_id)})
+    AuditService.log_action(
+        db, current_user.tenant_id, current_user.id,
+        "SET_MAIN_IMAGE", "Product", str(target_product.id), {"image_id": str(image_id)}
+    )
     db.commit()
     db.refresh(target_product)
     return target_product
@@ -308,7 +272,10 @@ def delete_product_image(
     if not success:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image or Product not found.")
         
-    AuditService.log_action(db, current_user.tenant_id, current_user.id, "DELETE_IMAGE", "Product", str(target_product.id), {"image_id": str(image_id)})
+    AuditService.log_action(
+        db, current_user.tenant_id, current_user.id,
+        "DELETE_IMAGE", "Product", str(target_product.id), {"image_id": str(image_id)}
+    )
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -353,7 +320,9 @@ def restore_product(
     ensure_tenant_context(current_user)
     ensure_admin_privileges(current_user)
 
-    target_product = ProductService.resolve_product(db, current_user.tenant_id, product_ref, include_deleted=True, strategy=resolve_by)
+    target_product = ProductService.resolve_product(
+        db, current_user.tenant_id, product_ref, include_deleted=True, strategy=resolve_by
+    )
     if not target_product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found.")
 

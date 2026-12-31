@@ -1,22 +1,16 @@
 import math
-import json
-import logging
-import pika
 from typing import List, Optional
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import text
+from sqlalchemy import String, cast, or_, text
 from uuid import UUID
 
-from app.core.config import settings
 from app.models.product import Product
 from app.models.product_image import ProductImage
 from app.schemas.product import ProductCreate
 from app.services.audit import AuditService
 from app.services.messenger import MessengerService
-
-logger = logging.getLogger(__name__)
 
 class ProductService:
     """
@@ -37,7 +31,7 @@ class ProductService:
     def count_active_products(db: Session, tenant_id: UUID) -> int:
         return (
             db.query(Product)
-            .filter(Product.tenant_id == tenant_id, Product.deleted_at == None)
+            .filter(Product.tenant_id == tenant_id, Product.deleted_at.is_(None))
             .count()
         )
 
@@ -53,20 +47,25 @@ class ProductService:
         Resolves a product dynamically. 
         Explicit strategy ('uuid', 'friendly_id', 'sku') overrides the 'auto' heuristic.
         """
-        import uuid
         query = db.query(Product).filter(Product.tenant_id == tenant_id)
         if not include_deleted:
-            query = query.filter(Product.deleted_at == None)
+            query = query.filter(Product.deleted_at.is_(None))
             
         if strategy == "uuid":
-            return query.filter(Product.id == uuid.UUID(product_ref)).first()
+            try:
+                return query.filter(Product.id == UUID(product_ref)).first()
+            except ValueError:
+                return None
         elif strategy == "friendly_id":
-            return query.filter(Product.friendly_id == int(product_ref)).first()
+            try:
+                return query.filter(Product.friendly_id == int(product_ref)).first()
+            except ValueError:
+                return None
         elif strategy == "sku":
             return query.filter(Product.sku == product_ref).first()
             
         try:
-            parsed_id = uuid.UUID(product_ref)
+            parsed_id = UUID(product_ref)
             return query.filter(Product.id == parsed_id).first()
         except ValueError:
             if product_ref.isdigit():
@@ -115,7 +114,10 @@ class ProductService:
             str(db_product.id), product_in.model_dump(mode="json"),
         )
         db.commit()
-        tenant_slug = db.execute(text("SELECT slug FROM public.tenants WHERE id = :tid"), {"tid": str(tenant_id)}).scalar()
+        tenant_slug = db.execute(
+            text("SELECT slug FROM public.tenants WHERE id = :tid"),
+            {"tid": str(tenant_id)}
+        ).scalar()
         db.execute(text(f'SET search_path TO "tenant_{tenant_slug}", "public"'))
         db.refresh(db_product)
         return db_product
@@ -158,7 +160,7 @@ class ProductService:
         product = db.query(Product).filter(
             Product.id == product_id,
             Product.tenant_id == tenant_id,
-            Product.deleted_at == None,
+            Product.deleted_at.is_(None),
         ).first()
 
         if not product:
@@ -181,7 +183,7 @@ class ProductService:
         product = db.query(Product).filter(
             Product.id == product_id,
             Product.tenant_id == tenant_id,
-            Product.deleted_at == None,
+            Product.deleted_at.is_(None),
         ).first()
 
         if not product:
@@ -211,7 +213,7 @@ class ProductService:
         product = db.query(Product).filter(
             Product.id == product_id,
             Product.tenant_id == tenant_id,
-            Product.deleted_at != None,
+            Product.deleted_at.is_not(None),
         ).first()
 
         if not product:
@@ -235,10 +237,8 @@ class ProductService:
         size: int = 20,
         search_query: str | None = None,
     ) -> dict:
-        from sqlalchemy import or_, cast, String
-        
         query = db.query(Product).options(selectinload(Product.images)).filter(
-            Product.tenant_id == tenant_id, Product.deleted_at == None
+            Product.tenant_id == tenant_id, Product.deleted_at.is_(None)
         )
         
         if search_query:
@@ -263,25 +263,15 @@ class ProductService:
     ) -> Optional[Product]:
         query = db.query(Product).filter(Product.tenant_id == tenant_id, Product.sku == sku)
         if not include_deleted:
-            query = query.filter(Product.deleted_at == None)
+            query = query.filter(Product.deleted_at.is_(None))
         return query.first()
 
     @staticmethod
     def _dispatch_image_cleanup(file_path: str) -> None:
-        try:
-            connection = pika.BlockingConnection(pika.URLParameters(settings.RABBITMQ_URL))
-            channel = connection.channel()
-            channel.queue_declare(queue="nexcore_tasks", durable=True)
-            payload = {"action": "delete_image", "data": {"file_path": file_path}}
-            channel.basic_publish(
-                exchange="",
-                routing_key="nexcore_tasks",
-                body=json.dumps(payload),
-                properties=pika.BasicProperties(delivery_mode=2),
-            )
-            connection.close()
-        except Exception as exc:
-            logger.error("MQ dispatch failed for image cleanup (path=%s): %s", file_path, exc)
+        MessengerService.publish(
+            "nexcore_tasks",
+            {"action": "delete_image", "data": {"file_path": file_path}},
+        )
 
     @staticmethod
     def add_image_record(

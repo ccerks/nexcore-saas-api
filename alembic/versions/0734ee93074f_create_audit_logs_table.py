@@ -19,12 +19,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # Architectural Fix: Create audit_logs table in the active tenant schema.
-    # The alembic env.py routes this migration to every tenant_* schema automatically.
-    # Idempotent: checks if table already exists before creating.
+    """Creates audit_logs in the active schema if it does not already exist."""
     conn = op.get_bind()
-    from sqlalchemy.engine.reflection import Inspector
-    inspector = Inspector.from_engine(conn)
+    inspector = sa.inspect(conn)
 
     if 'audit_logs' not in inspector.get_table_names():
         op.create_table(
@@ -43,8 +40,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     conn = op.get_bind()
-    from sqlalchemy.engine.reflection import Inspector
-    inspector = Inspector.from_engine(conn)
+    inspector = sa.inspect(conn)
 
     if 'audit_logs' in inspector.get_table_names():
         op.drop_table('audit_logs')

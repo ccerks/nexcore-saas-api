@@ -11,8 +11,6 @@ class User(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tenant_id = Column(UUID(as_uuid=True), ForeignKey("public.tenants.id", ondelete="CASCADE"), nullable=True)
-    
-    # Architectural Fix: Friendly unique identifier for administration routes
     username = Column(String, unique=True, index=True, nullable=False) 
     
     email = Column(String, unique=True, index=True, nullable=False)

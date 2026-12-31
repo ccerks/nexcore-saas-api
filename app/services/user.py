@@ -25,18 +25,16 @@ class UserService:
 
     @staticmethod
     def get_by_username(db: Session, username: str) -> User | None:
-        """Architectural Fix: Lookup via friendly identifier for UX operations."""
         db.execute(text('SET search_path TO "public"'))
         return db.query(User).filter(User.username == username).first()
 
     @staticmethod
     def authenticate(db: Session, email: str, password: str) -> User | None:
-        """Verifies credentials and enforces strict temporary password TTL."""
+        """Verifies credentials and enforces temporary password TTL."""
         user = UserService.get_by_email(db, email)
         if not user or not verify_password(password, user.hashed_password):
             return None
             
-        # Security Gate: Block login if the temporary password has expired
         if user.password_expires_at and datetime.now(timezone.utc) > user.password_expires_at:
             return None
             
@@ -47,7 +45,6 @@ class UserService:
         db.execute(text('SET search_path TO "public"'))
         hashed_pw = get_password_hash(user_in.password)
         
-        # Architectural Mapping: The username must be injected here
         db_user = User(
             tenant_id=user_in.tenant_id,
             username=user_in.username,
@@ -98,7 +95,7 @@ class UserService:
         return db.query(User).filter(
             User.tenant_id == tenant_id, 
             User.role == "admin", 
-            User.is_active == True
+            User.is_active.is_(True)
         ).count()
     
     @staticmethod

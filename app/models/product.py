@@ -8,14 +8,11 @@ from app.db.session import Base
 
 class Product(Base):
     """
-    Core entity for the e-commerce catalog.
-    Implements orthogonal state management and tenant-isolated identity sequences.
+    Core entity for the e-commerce catalog stored in tenant-isolated schemas.
     """
     __tablename__ = "products"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    
-    # Architectural Fix: Replaced implicit autoincrement with explicit PostgreSQL Identity Sequence
     friendly_id = Column(
         BigInteger, 
         Identity(start=1000, cycle=False, always=False), 
@@ -41,9 +38,8 @@ class Product(Base):
     stock = Column(BigInteger, nullable=False, default=0)
     reserved_stock = Column(BigInteger, nullable=False, default=0)
 
-    attributes = Column(JSONB, nullable=True, default={})
+    attributes = Column(JSONB, nullable=True, default=dict)
     
-    # Immutable Birth Date & Mutable Audit Timestamps
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     last_updated_by = Column(UUID(as_uuid=True), ForeignKey("public.users.id", ondelete="SET NULL"), nullable=True)
